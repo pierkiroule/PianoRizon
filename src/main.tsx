@@ -266,9 +266,9 @@ function App(){
  }
  useEffect(()=>{try{localStorage.setItem(STORAGE,JSON.stringify(profiles));}catch{}},[profiles]);
  function signal(n:number,v:number){const p=pulse.current;p.energy+=(1-p.energy)*(.12+.37*Math.pow(v/127,.8));p.pitch=p.pitch*.76+(n-21)/87*.24;p.density+=(1-p.density)*.14;dance.current?.note(n,v);}
- function noteOn(n:number,v:number){if(!native.current)return;const now=performance.now();if(armed.current&&!transport.current&&!take.current){armed.current=false;beginTake(now);}if(take.current)bars.current=[...bars.current.slice(-23),v];take.current?.on(n,v,now);held.current.add(n);
+ function noteOn(n:number,v:number){const now=performance.now();if(armed.current&&!transport.current&&!take.current){armed.current=false;beginTake(now);}if(take.current)bars.current=[...bars.current.slice(-23),v];take.current?.on(n,v,now);held.current.add(n);
  if(state.current.profile.id.startsWith('cosmos'))window.dispatchEvent(new CustomEvent('cosmos-key',{detail:{n,v}}));
- native.current?.on(n,v,direct.current&&!transport.current);if(direct.current&&!transport.current)Synth.send('on',{n,v});material(n,v);airNote(n,v);signal(n,v);}
+ signal(n,v);try{native.current?.on(n,v,direct.current&&!transport.current);if(direct.current&&!transport.current)Synth.send('on',{n,v});material(n,v);airNote(n,v);}catch{setMessage('Effet sonore indisponible · MIDI conservé.');}}
  function noteOff(n:number){airRelease(n);material(n,0,true);take.current?.off(n,performance.now());held.current.delete(n);native.current?.off(n);if(direct.current&&!transport.current)Synth.send('off',{n});}
  function sustain(on:boolean){airPedal(on);touchLayer.current?.ear.pedal(on);sustainDown.current=on;take.current?.pedal(on,performance.now());native.current?.sustain(on);dance.current?.sustain(on);if(direct.current&&!transport.current)Synth.send('pedal',{on});}
  function resetNative(){touchLayer.current?.reset();direct.current=false;setSynth(false);Synth.send('reset');requestAudio(false);cancelQueue();loop.current?.stop();listener.current?.clear();silence();armed.current=false;setRecording(false);pedalGesture.current=null;if(take.current)finishTake();transport.current?.abort();pedalDown.current=false;sustainDown.current=false;held.current.clear();pulse.current=calm();dance.current?.resetNotes();native.current?.panic();native.current=null;midiSeenRef.current=false;setMidiSeen(false);setConnectedName('');setReady(false);setOscillate(false);}
@@ -360,7 +360,7 @@ function App(){
    calibrating.current=false;setBusy(false);
   }
  }
- function handleMidi(d:Uint8Array){if(!native.current||transport.current)return;const e=decodePianoMessage(d);if(!e)return;
+ function handleMidi(d:Uint8Array){if(transport.current)return;const e=decodePianoMessage(d);if(!e)return;
   if(viewRef.current==='loop'&&loop.current?.midi(e))return;
   if(viewRef.current==='lab')window.dispatchEvent(new CustomEvent('po-lab-midi',{detail:e}));
   if(e.kind==='on'){if(!midiSeenRef.current){midiSeenRef.current=true;setMidiSeen(true);}noteOn(e.note,e.velocity);listener.current?.on(e.note,e.velocity);}
@@ -398,7 +398,7 @@ function App(){
   const m=midi.current;const ports=await m.scan();if(g!==generation.current||m!==midi.current)return;refreshPorts(m,ports);
  }catch(e){if(g===generation.current)setMessage(String(e));}finally{if(g===generation.current&&!connecting.current)setLoading(false);}
  }
- useEffect(()=>{let alive=true;if(window.isSecureContext&&navigator.requestMIDIAccess&&navigator.permissions){void navigator.permissions.query({name:'midi',sysex:false} as PermissionDescriptor).then(p=>{if(alive&&autoConnect.current&&p.state==='granted')void scan();}).catch(()=>{});}return()=>{alive=false;};},[]);
+
  function invalidateMaster(){master.current=null;setMasterReady(false);setProcessedReady(false);setAuditioned(false);setMasterInfo(null);}
  const currentClip=work.clips.find(c=>c.id===selected)??work.clips.at(-1);
  function install(raw:PCM,clip:Clip){
@@ -421,9 +421,9 @@ function App(){
  function undo(){if(!history.length)return;const previous=history[history.length-1];setHistory(h=>h.slice(0,-1));workRef.current=previous;setWork(previous);invalidateMaster();}
  useEffect(()=>{try{localStorage.setItem('morphopiano-work-v1',JSON.stringify(work));}catch{setWorkMessage('Stockage local saturé : sauvegarde le fichier .morpho.json.');}},[work]);
  function finishTake(){armed.current=false;setRecording(false);const t=take.current;if(!t)return;take.current=null;window.clearTimeout(takeTimer.current);setRecording(false);const current=workRef.current,id=replaceId.current,old=current.clips.find(c=>c.id===id);replaceId.current=null;setReplaceLabel('');const c=t.finish(performance.now(),'Impro '+new Date().toLocaleString('fr-FR'));if(!c){setWorkMessage('Aucune note enregistrée.');return;}const clips=old?current.clips.map(x=>x.id===old.id?{...c,id:old.id}:x):[...current.clips,c];changeWork({...current,clips});select(old?.id??c.id);setWorkMessage('Prise MIDI enregistrée.');}
- function beginTake(now:number){if(take.current||transport.current)return;const w=workRef.current,old=w.clips.find(c=>c.id===replaceId.current),room=Math.min(180000,LIMIT_MS-workDuration(w)+(old?.duration??0));if(room<1000||(!old&&w.clips.length>=60)){setRecording(false);setWorkMessage('Mémoire pleine. Libère une prise dans Mon Studio.');return;}started.current=now;bars.current=[];take.current=new Take(state.current.profile,state.current.mix,now,room);if(sustainDown.current)take.current.pedal(true,now);setRecording(true);setWorkMessage('Enregistrement en cours…');takeTimer.current=window.setTimeout(finishTake,room);}
- function discardTake(){take.current=null;window.clearTimeout(takeTimer.current);setRecording(false);replaceId.current=null;setReplaceLabel('');setWorkMessage('Trace effacée. Tu peux reprendre le jeu.');}
- function record(){if(recording){const saved=!!take.current;finishTake();if(saved){setImmersive(false);setView('edition')}else setWorkMessage('');}else{silence();configureAir(state.current.profile);started.current=0;armed.current=true;setRecording(true);setWorkMessage('En attente de la première note…');}}
+ function beginTake(now:number){if(take.current||transport.current)return;const w=workRef.current,old=w.clips.find(c=>c.id===replaceId.current),room=Math.min(180000,LIMIT_MS-workDuration(w)+(old?.duration??0));if(room<1000||(!old&&w.clips.length>=60)){armed.current=false;setRecording(false);setWorkMessage('Mémoire pleine. Libère une prise dans Mon Studio.');return;}started.current=now;bars.current=[];take.current=new Take(state.current.profile,state.current.mix,now,room);if(sustainDown.current)take.current.pedal(true,now);setRecording(true);setWorkMessage('Enregistrement en cours…');takeTimer.current=window.setTimeout(finishTake,room);}
+ function discardTake(){armed.current=false;take.current=null;window.clearTimeout(takeTimer.current);setRecording(false);replaceId.current=null;setReplaceLabel('');setWorkMessage('Trace effacée. Tu peux reprendre le jeu.');}
+ function record(){if(recording){const saved=!!take.current;finishTake();if(saved){setImmersive(false);setView('edition')}else setWorkMessage('');}else{started.current=0;bars.current=[];armed.current=true;setRecording(true);setWorkMessage('En attente de la première note…');}}
  async function openLoop(){
   if(busy||recording||readingSound)return;
   setAudioError('');
