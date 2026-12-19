@@ -101,6 +101,30 @@ class Bank{
  private phrase=0;private lastAttack=-Infinity;private gap=Infinity;private density=0;private groupStart=-Infinity;private accent=0;private envelope=1;
  private solo:Routed|null=null;private chord=new Set<number>();private top=0;
  private later(ms:number,f:()=>void){const t=setTimeout(()=>{this.echoes.delete(t);f();},ms);this.echoes.add(t);}
+ private arpToken=0;
+ private arpStep=0;
+ private arpLast=0;
+ private arpGap=320;
+ private playArp(v:number){
+  const token=++this.arpToken,m=this.profile;
+  if(!m||!m.arp||m.arp==='off'||m.midiOff||this.mix<.03)return;
+  const now=performance.now(),gap=now-this.arpLast;this.arpLast=now;
+  if(gap>100&&gap<1200)this.arpGap=.75*this.arpGap+.25*gap;
+  const tick=()=>{
+   const p=this.profile;
+   if(token!==this.arpToken||!p||!p.arp||p.arp==='off'||p.midiOff||this.mix<.03||!this.held.size)return;
+   const notes=[...this.held].sort((a,b)=>a-b),i=this.arpStep++;
+   const rate=p.arpRate??.4,amount=p.arpAmount??.3;
+   const ms=Math.max(95,Math.min(650,(p.arp==='organic'?this.arpGap:420)*(1.3-.85*rate)));
+   const n=notes[p.arp==='organic'?(i*3+Math.floor(i/notes.length))%notes.length:i%notes.length];
+   if(amount>0&&this.ear.allows(n)){
+    const r={channel:5,n};this.start(r,v*amount*.65*(p.arp==='organic'?.8+.2*Math.sin(i*2.4):1));
+    this.later(ms*.55,()=>this.end(r));
+   }
+   this.later(ms,tick);
+  };
+  this.later(65,tick);
+ }
  private spark(n:number,v:number,ms:number){
   if(!this.profile||n<21||n>108||this.mix<.03||!this.ear.allows(n))return;
   const r={channel:7,n};
@@ -336,7 +360,7 @@ class Bank{
     if(index>=0){a.splice(index,1);this.end(r);}
    });
   }
-  if(m.color&&!m.midiOff)this.gesture(n,v,m,a);this.active.set(n,a);
+  if(m.color&&!m.midiOff)this.gesture(n,v,m,a);this.active.set(n,a);this.playArp(v);
   // MIDI echo is a transposed-in-time copy of the exact key, never a new melody.
   if(m.echo>0&&m.delay>0){for(let i=1;i<=2;i++){const t=setTimeout(()=>{this.echoes.delete(t);if(this.profile?.id!==m.id||!this.ear.allows(n))return;const r={channel:5,n};this.start(r,Math.max(1,byte(v*m.echo**i)));const end=setTimeout(()=>{this.echoes.delete(end);this.end(r);},180);this.echoes.add(end);},m.delay*1000*i);this.echoes.add(t);}}
  }
@@ -360,7 +384,7 @@ class Bank{
  this.held.delete(n);if(this.sustained)this.deferred.add(n);else this.release(n);}
  sustain(on:boolean){this.sustained=on;for(const ch of [2,3,4,6])this.cc(ch,64,on?127:0);if(!on){for(const n of this.deferred)if(!this.held.has(n))this.release(n);this.deferred.clear();}}
  private release(n:number){const a=this.active.get(n);this.active.delete(n);this.deferred.delete(n);if(a)for(const r of a)this.end(r);}
- panic(){this.replies.clear();this.memory=[];this.pulseKey=null;this.rain=null;this.keys.clear();this.chord.clear();this.lastAttack=-Infinity;this.groupStart=-Infinity;this.density=0;this.solo=null;this.envelope=1;this.phrase++;this.noteCount=0;for(const t of this.echoes)clearTimeout(t);this.echoes.clear();for(const key of this.refs.keys()){const [ch,n]=key.split(':').map(Number);this.send([128+ch-1,n,0]);}this.refs.clear();this.active.clear();this.held.clear();this.deferred.clear();this.sustained=false;for(const ch of [2,3,4,5,6,7]){this.send([176+ch-1,64,0]);this.send([176+ch-1,123,0]);this.send([176+ch-1,120,0]);}this.values.clear();}
+ panic(){this.arpToken++;this.arpStep=0;this.arpLast=0;this.replies.clear();this.memory=[];this.pulseKey=null;this.rain=null;this.keys.clear();this.chord.clear();this.lastAttack=-Infinity;this.groupStart=-Infinity;this.density=0;this.solo=null;this.envelope=1;this.phrase++;this.noteCount=0;for(const t of this.echoes)clearTimeout(t);this.echoes.clear();for(const key of this.refs.keys()){const [ch,n]=key.split(':').map(Number);this.send([128+ch-1,n,0]);}this.refs.clear();this.active.clear();this.held.clear();this.deferred.clear();this.sustained=false;for(const ch of [2,3,4,5,6,7]){this.send([176+ch-1,64,0]);this.send([176+ch-1,123,0]);this.send([176+ch-1,120,0]);}this.values.clear();}
 }
 
 
