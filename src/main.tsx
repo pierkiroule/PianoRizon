@@ -78,11 +78,13 @@ function App(){
  const [reference,setReference]=useState<Morph|null>(null);
  const [undoTone,setUndoTone]=useState<Morph|null>(null);
  const world=Math.floor(index/12)*12;
- const worldName='Mes horizons';
- const stageIds=[...stageOrder(0),...stageOrder(12),...stageOrder(24)];
- const stagePosition=stageIds.indexOf(index);
- const count=stageIds.length;
- const stepOrizon=(dir:number)=>chooseBase(stageIds[stagePosition<0?(dir>0?0:count-1):(stagePosition+dir+count)%count]);
+ const worldName='Horizons';
+ const stageIds=MORPHS.map((_,i)=>i);
+ const savedPosition=custom?studies.findIndex(s=>s.name===custom.name&&s.morph.id===custom.id):-1;
+ const stagePosition=savedPosition>=0?stageIds.length+savedPosition:stageIds.indexOf(index);
+ const count=stageIds.length+studies.length;
+ const selectHorizon=(n:number)=>{if(n<0||n>=count)return;if(n<stageIds.length)chooseBase(stageIds[n]);else recallStudy(studies[n-stageIds.length]);};
+ const stepOrizon=(dir:number)=>selectHorizon((stagePosition+dir+count)%count);
  const [account,setAccount]=useState(readAccount);
  const [intro,setIntro]=useState(!initialPreset&&!account.direct);
  const [first,firstVisit]=useState(!readLocal('welcomed'));
@@ -598,7 +600,7 @@ function App(){
  </section>}
  <div className="sun-panel">
  <div className="stage sculpture-stage" ref={stage}>
- <Crown index={stagePosition} count={count} step={stepOrizon} mix={mix} select={n=>chooseBase(stageIds[n])} change={manual} edit={modify} immerse={()=>setImmersive(v=>!v)} disabled={busy||intro||view!=='play'} wake={wake}/>
+ <Crown index={stagePosition} count={count} step={stepOrizon} mix={mix} select={selectHorizon} change={manual} edit={modify} immerse={()=>setImmersive(v=>!v)} disabled={busy||intro||view!=='play'} wake={wake}/>
  <button className="world" disabled={busy} onClick={()=>{navigate('library')}}>Horizons ⌄{mode>0&&<i aria-label="Réso actif" className="reso-light"/>}</button>
  <output className="mix-value">{Math.round((original?0:playArt?.mix??mix)*100)} %</output>
  </div>
@@ -760,9 +762,7 @@ function App(){
  <div className="pins">{widgets.air}{widgets.pedal}</div>
  <button className="primary" onClick={()=>navigate('play')}>Retour au piano</button></>}
  {view==='library'&&<><div className="collection-intro"><span>LA COLLECTION</span><h3>{worldName}</h3><p>Choisissez une couleur sonore à explorer au piano.</p></div><div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>stageIds.includes(i)&&<button key={m.id} aria-pressed={!custom&&i===index} className={!custom&&i===index?"selected":""} disabled={busy} onClick={e=>{if(chooseBase(i)){navigate('play');}}} style={{"--swatch":ATELIER[i].color} as React.CSSProperties}><span className="living-orb" style={{"--orb":ATELIER[i].color} as React.CSSProperties}/><span className="edition-number">O•° {stageIds.indexOf(i)+1}</span><strong>{m.name}</strong><small>{m.description}</small></button>)}</div>
- <details className="atelier-details" open={stagePosition<0}><summary>Archives · {MORPHS.length-stageIds.length}</summary>
- <div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>!stageIds.includes(i)&&variants.has(m.id)&&<button key={m.id} disabled={busy} aria-pressed={i===index} onClick={()=>{if(chooseBase(i))navigate('play')}}><strong>{m.name}</strong><small>{m.description}</small></button>)}</div></details>
- {studies.length>0&&<details open className="atelier-details"><summary>Mes créations <span>{studies.length}</span></summary><div className="editor">{studies.map(s=><div key={s.id} className="study-row"><button disabled={busy} onClick={()=>recallStudy(s)}>{s.name}</button><button aria-label={"Supprimer "+s.name} onClick={()=>confirm("Supprimer "+s.name+" ?")&&setStudies(prev=>prev.filter(x=>x.id!==s.id))}>×</button></div>)}</div></details>}
+ {studies.length>0&&<div className="morph-presets atelier-editions">{studies.map((s,i)=><div key={s.id}><button disabled={busy} aria-pressed={savedPosition===i} onClick={()=>recallStudy(s)}><span className="living-orb" style={{'--orb':ATELIER[Math.max(0,MORPHS.findIndex(m=>m.id===s.morph.id))].color} as React.CSSProperties}/><span className="edition-number">O•° {stageIds.length+i+1} · Personnel</span><strong>{s.name}</strong></button><button disabled={busy} aria-label={'Supprimer '+s.name} onClick={()=>confirm('Supprimer '+s.name+' ?')&&setStudies(prev=>prev.filter(x=>x.id!==s.id))}>×</button></div>)}</div>}
  <details className="atelier-details"><summary>Favoris</summary><div className="pins">{pinList.map(x=><button key={x.id} aria-pressed={layout.pins.includes(x.id)} onClick={()=>setLayout({...layout,pins:toggle(layout.pins,x.id),show:[...new Set([...layout.show,'pins' as Tool])]})}>{x.name}</button>)}</div></details></>}
  {view==='lab'&&<section className="atelier-details tone">
  <header className="collection-intro"><span>CONSTRUIRE UN HORIZON · {labStep+1}/5</span><h3>{['Timbre','Résonance','Atmosphère','Sensibilité','Signature'][labStep]}</h3><p>{['Choisis la base et sa couleur sonore.','Façonne la profondeur et les échos.','Ajoute un milieu sonore si tu le souhaites.','Ajuste la réponse à ton jeu.','Nomme et conserve ton Horizon.'][labStep]}</p></header>
