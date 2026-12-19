@@ -18,7 +18,7 @@ export const Looper=React.forwardRef<LoopHandle,Props>(function Looper({s,c,tran
  const latest=useRef(-1),saving=useRef(false);
  const taps=useRef<number[]>([]),lastClick=useRef(-Infinity);
  const index=s.selected,track=s.tracks[index],filled=!!track.length;
- const drums=editing&&filled?!isNote(track[0]):s.drums||!ready;
+ const drums=false;
  const clicks=useRef(new Set<OscillatorNode>());
  function metronome(){
   if(!s.running||saving.current)return;
@@ -108,16 +108,16 @@ export const Looper=React.forwardRef<LoopHandle,Props>(function Looper({s,c,tran
  }
  function finish(){
   const i=s.selected;
-  if(s.close(c.currentTime)){latest.current=i;play(i);tell('Piste '+(i+1)+' posée.')}
+  if(s.close(c.currentTime)){latest.current=i;play(i);const next=s.tracks.findIndex(a=>!a.length);if(next>=0)s.selected=next;tell('Piste '+(i+1)+' posée.')}
   else tell(s.active?'Boucle trop courte. Appuie à nouveau.':'Aucune frappe enregistrée.');
   change();
  }
  function press(){
   if(loading)return;
   if(c.state==='suspended')void c.resume();
-  if(!ready)s.drums=true;
+  if(!ready){tell('Connecte le piano USB pour enregistrer.');return;} s.drums=false;
   if(editing){togglePlay();return}
-  if(s.active){tell('La piste se ferme automatiquement.');return}
+  if(s.active){const start=s.start;if(start!==null&&c.currentTime>=start+s.bar){const bars=Math.min(s.bars[s.selected],Math.ceil((c.currentTime-start)/s.bar));s.bars[s.selected]=bars;s.window=bars*s.bar;tell('Fin à la prochaine mesure.');}return}
   if(s.tracks[s.selected].length){
    if(s.running)stop();else{s.running=true;s.origin=c.currentTime;[0,1,2].forEach(play);change()}
    return;
@@ -140,7 +140,7 @@ export const Looper=React.forwardRef<LoopHandle,Props>(function Looper({s,c,tran
   if(e.kind==='middle'){if(e.down&&!pedal.current)press();pedal.current=e.down;return true}
   if(e.kind==='sustain')s.damper(c.currentTime,e.down);
   if(e.kind==='on'||e.kind==='off'){
-   if((!editing||e.kind==='off')&&s.route(e.note,e.kind==='on')){
+   if(drums&&(!editing||e.kind==='off')&&s.route(e.note,e.kind==='on')){
     if(e.kind==='on')strike(keys.indexOf(e.note),e.velocity);
     return true;
    }
@@ -194,14 +194,14 @@ export const Looper=React.forwardRef<LoopHandle,Props>(function Looper({s,c,tran
  return <div className="loops">
  <div className="seq-line">
  <button disabled={loading||s.active} aria-pressed={!editing} onClick={()=>edit(false)}>◎ Jouer</button>
- <button disabled={loading||s.active} aria-pressed={editing} onClick={()=>pick(latest.current>=0&&s.tracks[latest.current].length?latest.current:index,true)}>▦ Éditer</button>
+ 
  <button disabled={loading||s.active||!s.period} onClick={togglePlay}>{s.running?'Arrêter':'Écouter'}</button>
  </div>
  <div className="seq-line">
  <label><input disabled={loading||s.active} type="number" aria-label="Tempo" min="60" max="160" key={s.bpm} defaultValue={s.bpm} onBlur={e=>{tempo(+e.target.value);e.target.value=String(s.bpm)}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/> BPM</label>
  <button disabled={loading||s.active} onClick={tapTempo}>Tap</button>
  <select aria-label="Durée de la piste" value={s.bars[index]} disabled={loading||s.active||filled} onChange={e=>{s.bars[index]=+e.target.value;change()}}>
- {[1,2,4,8].map(n=><option key={n} value={n}>{n} mes.</option>)}</select>
+ {[1,2,4,8,16].map(n=><option key={n} value={n}>{n} mes.</option>)}</select>
  <button disabled={loading} aria-pressed={s.click} onClick={()=>{s.click=!s.click;change()}}>Clic</button>
  </div>
  <details><summary>Rythme · {s.beats}/4</summary><div className="seq-line">
@@ -209,10 +209,6 @@ export const Looper=React.forwardRef<LoopHandle,Props>(function Looper({s,c,tran
  <label><input disabled={s.active} type="checkbox" checked={s.count} onChange={()=>{s.count=!s.count;change()}}/>Décompte</label>
  <label>Drums<select value={s.strength} disabled={s.active} onChange={e=>{s.strength=+e.target.value;change()}}><option value="0">Libre</option><option value="0.5">Souple</option><option value="1">Précis</option></select></label>
  </div></details>
- <div className="loop-banks" style={{gridTemplateColumns:'1fr 1fr'}}>
- <button disabled={loading||s.active||!ready||filled&&editing} aria-pressed={!drums} onClick={()=>{s.drums=false;tell('');change()}}>Piano · 88 touches</button>
- <button disabled={loading||s.active||filled&&editing} aria-pressed={drums} onClick={()=>{s.drums=true;tell('');change()}}>Drums · 8 pads</button>
- </div>
  {editing?<><div className="seq-line">{s.tracks.map((a,i)=><button key={i} aria-pressed={i===index} disabled={loading} onClick={()=>pick(i)}>{i+1} · {a.length?isNote(a[0])?'Piano':'Drums':'Libre'} · {s.bars[i]}</button>)}</div>
  <TrackEditor key={index+String(drums)} s={s} c={c} drums={drums} sample={sample} preview={i=>strike(i,95)} apply={apply}/>
  </>:<>
@@ -221,7 +217,7 @@ export const Looper=React.forwardRef<LoopHandle,Props>(function Looper({s,c,tran
  {Array.from({length:s.bars[index]*s.beats},(_,j)=><path key={'beat'+j} transform={'rotate('+360*j/(s.bars[index]*s.beats)+' 110 110)'} d={j%s.beats?'M110 3v3':'M110 1v7'} stroke="#ffffff99" strokeWidth={j%s.beats?1:2}/>)}
  {s.tracks.map((a,i)=>{
   const radius=99-19*i;
-  return <g key={i} data-ring={i} onClick={()=>pick(i,true)} stroke={tones[i]} opacity={s.muted[i]?.24:1}>
+  return <g key={i} data-ring={i} onClick={()=>pick(i)} stroke={tones[i]} opacity={s.muted[i]?.24:1}>
    <circle cx="110" cy="110" r={radius} fill="none" stroke="transparent" strokeWidth="18"/>
    <circle cx="110" cy="110" r={radius} fill="none" strokeWidth={s.selected===i?4:1.5} opacity={s.selected===i?.85:.45}/>
    {(s.active&&s.selected===i?s.pending:a).map((hit,j)=>{
@@ -238,7 +234,7 @@ export const Looper=React.forwardRef<LoopHandle,Props>(function Looper({s,c,tran
  <button disabled={loading||!a.length} aria-label={'Muet piste '+(i+1)} aria-pressed={s.muted[i]} onClick={()=>{s.muted[i]=!s.muted[i];gain(i);change()}}>{s.muted[i]?'Muet':'Son'}</button></div>)}
  {s.active?<button onClick={()=>{s.cancel();resetClicks();if(!s.period)stop();tell('Prise annulée.');change()}}>Annuler</button>:<button disabled={loading||!s.history.length} onClick={()=>apply(()=>s.undo())}>Annuler</button>}
  </div></div>
- <p>{s.active?'Départ au premier temps · fin automatique':filled?'Touche un anneau pour le modifier.':(ready?'Pédale centrale ou bouton central':'Bouton central')+' · '+s.bars[index]+' mes. · fin automatique'}</p>
+ <p>{s.active?'Départ au premier temps · pédale pour terminer à la mesure':filled?'Choisis une piste libre pour superposer.':(ready?'Pédale centrale ou bouton central':'Bouton central')+' · '+s.bars[index]+' mes. · fin automatique'}</p>
  </>}
  {editing?null:drums?<><div className="loop-banks">{banks.map((b,i)=><button key={b} disabled={loading} aria-pressed={s.bank===i} onClick={()=>{s.bank=i;change()}}>{b}</button>)}</div>
  <div className="loop-pads">{keys.map((n,i)=><button key={n} ref={el=>{pads.current[i]=el}} disabled={loading} aria-pressed={i===s.pad} onPointerDown={e=>{if(e.button===0)strike(i,100)}} onClick={e=>{if(e.detail===0)strike(i,100)}}><small>{['Do','Ré','Mi','Fa','Sol','La','Si','Do ↑'][i]}</small><span>{sample(i).name}</span></button>)}</div>
