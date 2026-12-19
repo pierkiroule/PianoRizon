@@ -1,3 +1,4 @@
+import {VIVARIUM,Habitat,selection,prepareBank} from './bank.ts'
 import {Justesse,Shelter} from './justesse.ts'
 import {airVolume,airCeiling} from './airLevel.ts';
 import {remaining,densityGain} from './arrange.ts';
@@ -7,7 +8,7 @@ import type {Morph} from './morph.ts';
 import type {Event} from './score.ts';
 import type {PCM} from './edition.ts';
 
-export const skies=['Aucune','Embruns','Cosmos','Pulsation','Mes sons',...grains];
+export const skies=['Aucune','Embruns','Cosmos','Pulsation','Mes sons',...grains,'Vivarium •°'];
 export const hints=['','Une vague se lève avec ton toucher.','Une lueur prolonge tes notes à l’octave.','Les graves portent une percussion discrète.','La première note lance la boucle. Choisis Aucune pour l’arrêter.'];
 
 // The same MIDI-driven score feeds the live output and the offline renderer.
@@ -42,12 +43,25 @@ function sample(c:BaseAudioContext,k:number){
  return b;
 }
 class Layer{
+ habitat?:Habitat
+ release(n:number,t:number){
+   this.ear.release(n)
+   this.habitat?.release(this.bus,n,t)
+ }
+ pedal(on:boolean,t:number){
+   if(on!==this.ear.down)this.habitat?.pedal(this.bus,on,t)
+   this.ear.pedal(on)
+ }
  ear=new Justesse()
  shelter:Shelter
  response?:GainNode
  pitch?:number
  reset(t:number){
    this.response?.gain.setTargetAtTime(0,t,.012)
+   if(this.habitat){
+    this.habitat.stop(t)
+    this.habitat=new Habitat(this.habitat.mask)
+   }
    this.response=undefined;this.pitch=undefined;this.ear=new Justesse()
  }
  
@@ -98,9 +112,9 @@ class Layer{
    const moving=!!this.loop&&m.air===4&&m.soundId!==this.fileId;
    if(moving&&this.wait(t)<.15)t+=this.wait(t);
    const mode=m.air??0,level=airVolume(m.airLevel);
-   const id=mode===4?m.soundId??'':'';
+   const id=mode===4?m.soundId??'':mode===VIVARIUM?String(selection(m.habitat)):'';
    if(mode!==this.mode||id!==this.fileId){
-     this.reset(t);this.serial=0;this.lastGrain=-Infinity;this.stopLoop(t);this.fileId=id;
+     this.reset(t);this.habitat=mode===VIVARIUM?new Habitat(selection(m.habitat)):undefined;this.serial=0;this.lastGrain=-Infinity;this.stopLoop(t);this.fileId=id;
      this.bus.gain.setTargetAtTime(0,t,.014);
      this.bus=this.ctx.createGain();this.bus.connect(mode===4?this.out:this.shelter.input);
      this.pattern=new Pattern();this.mode=mode;this.level=-1;this.bus.gain.value=0;
@@ -133,6 +147,10 @@ class Layer{
    if(!this.mode)return
    const p=this.ear.attack(n,v,t)
    this.shelter.follow(p,t)
+   if(this.habitat){
+     this.habitat.attack(this.bus,n,v,t,p.air,p.tonal)
+     return
+   }
    if(this.pitch!==undefined&&(!this.ear.supports(this.pitch)||!p.tonal)){
      this.response?.gain.setTargetAtTime(0,t,.016)
      this.pitch=undefined
@@ -181,6 +199,10 @@ export async function pickSound(id:string,file?:File,keep=""){
  await unlock();const item=await loadSound(ctx!,id,file);releaseExcept([keep,item.id]);return item;
 }
 export async function prepareFiles(events:Event[],keep:string){
+ if(events.some(e=>e.kind==='setting'&&e.morph.air===VIVARIUM)){
+  await unlock()
+  await prepareBank(ctx!)
+ }
  const ids=new Set<string>();
  for(const e of events)if(e.kind==='setting'&&e.morph.air===4)ids.add(e.morph.soundId??'');
  if(!ids.size)return;
@@ -196,8 +218,8 @@ export function configureAir(m:Morph){
  if(!m.air){silence();return;}
  live??=new Layer(ctx);live.set(m,ctx.currentTime);
 }
-export function airRelease(n:number){live?.ear.release(n)}
-export function airPedal(on:boolean){live?.ear.pedal(on)}
+export function airRelease(n:number){if(live)live.release(n,live.ctx.currentTime)}
+export function airPedal(on:boolean){if(live)live.pedal(on,live.ctx.currentTime)}
 export function airNote(n:number,v:number){if(!capturing&&live)live.hit(n,v,live.ctx.currentTime);}
 export function usesAir(events:Event[]){return events.some(e=>e.kind==='setting'&&e.morph.air);}
 export async function renderAtmosphere(events:Event[],duration:number):Promise<PCM>{
@@ -216,12 +238,13 @@ export async function renderAtmosphere(events:Event[],duration:number):Promise<P
 export async function mixAir(raw:PCM,events:Event[],offset=.2){
  if(raw.peak>=.9999||!usesAir(events))return;
  const c=new OfflineAudioContext(raw.channels.length,raw.frames,raw.rate),layer=new Layer(c);
+ if(events.some(e=>e.kind==='setting'&&e.morph.air===VIVARIUM))await prepareBank(c)
  for(const e of events){
    const t=offset+e.t/1000;
    if(e.kind==='setting')layer.set(e.morph,t);
    if(e.kind==='boundary'){layer.stopLoop(t);layer.reset(t)}
-   if(e.kind==='pedal')layer.ear.pedal(e.on)
-   if(e.kind==='off')layer.ear.release(e.n)
+   if(e.kind==='pedal')layer.pedal(e.on,t)
+   if(e.kind==='off')layer.release(e.n,t)
    if(e.kind==='on')layer.hit(e.n,e.v,t);
  }
  const rendered=await c.startRendering();
