@@ -3,6 +3,8 @@ import processor from './resonance.mjs?url&no-inline'
 import type {PCM} from './edition'
 import type {Event} from './score'
 export {names}
+let reference=440
+export function tune(hz:number){if(!Number.isFinite(hz))return;reference=Math.max(415,Math.min(466,hz));send('tuning',{hz:reference})}
 let node:AudioWorkletNode|undefined
 let loading:Promise<void>|undefined
 export async function prepare(c:AudioContext){
@@ -13,6 +15,7 @@ export async function prepare(c:AudioContext){
  if(!node){
   node=new AudioWorkletNode(c,'orizon-resonance',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]})
   node.connect(c.destination)
+  send('tuning',{hz:reference})
  }
 }
 function command(e:Event){
@@ -25,6 +28,7 @@ export const used=(events:Event[])=>events.some(e=>e.kind==='setting'&&e.morph.r
 export async function render(raw:PCM,events:Event[],signal:AbortSignal):Promise<PCM>{
  if(!used(events))return raw
  const dsp=new Resonator(raw.rate)
+ dsp.message({kind:'tuning',hz:reference})
  const l=raw.channels[0].slice(),r=(raw.channels[1]??raw.channels[0]).slice()
  let pos=0,peak=0,next=raw.rate
  for(const e of [...events,null]){
