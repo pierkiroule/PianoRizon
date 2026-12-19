@@ -1,3 +1,4 @@
+import {Justesse,Shelter} from './justesse.ts'
 import {airVolume,airCeiling} from './airLevel.ts';
 import {remaining,densityGain} from './arrange.ts';
 import {grains,texture} from './grain.ts';
@@ -7,7 +8,7 @@ import type {Event} from './score.ts';
 import type {PCM} from './edition.ts';
 
 export const skies=['Aucune','Embruns','Cosmos','Pulsation','Mes sons',...grains];
-export const hints=['','Une vague se lève avec ton toucher.','Une lueur prolonge tes notes à l’octave.','Joue des basses régulières pour guider les percussions.','La première note lance la boucle. Choisis Aucune pour l’arrêter.'];
+export const hints=['','Une vague se lève avec ton toucher.','Une lueur prolonge tes notes à l’octave.','Les graves portent une percussion discrète.','La première note lance la boucle. Choisis Aucune pour l’arrêter.'];
 
 // The same MIDI-driven score feeds the live output and the offline renderer.
 export class Pattern{
@@ -41,9 +42,18 @@ function sample(c:BaseAudioContext,k:number){
  return b;
 }
 class Layer{
+ ear=new Justesse()
+ shelter:Shelter
+ response?:GainNode
+ pitch?:number
+ reset(t:number){
+   this.response?.gain.setTargetAtTime(0,t,.012)
+   this.response=undefined;this.pitch=undefined;this.ear=new Justesse()
+ }
+ 
  grain?:Morph;serial=0;lastGrain=-Infinity;
  cache=new Map<string,AudioBuffer>();
- dust(n:number,v:number,t:number){
+ dust(n:number,v:number,t:number,dest:GainNode){
    const m=this.grain!,r=m.reactivity??.55,wear=m.wear??.4;
    if(t-this.lastGrain<.68)return;
    const gap=t-this.lastGrain;
@@ -64,7 +74,7 @@ class Layer{
     source.buffer=b;source.playbackRate.value=.93+(seed%19)/160+r*(n-60)/420;
     pan.pan.value=Math.sin(seed+i*3)*.58;
     g.gain.value=(.48+r*(v/127-.5)*.4)*Math.min(1,gap/2)/choices.length;
-    source.connect(g).connect(pan).connect(this.bus);source.start(t);
+    source.connect(g).connect(pan).connect(dest);source.start(t);
    });
  }
 
@@ -78,18 +88,21 @@ class Layer{
  out:GainNode;bus:GainNode;ctx:BaseAudioContext;buffers:AudioBuffer[]=[];
  constructor(c:BaseAudioContext){this.ctx=c;this.out=c.createGain();const ceiling=c.createWaveShaper();
    ceiling.curve=Float32Array.from({length:4097},(_,i)=>airCeiling((i-2048)/2048));
-   this.out.connect(ceiling).connect(c.destination);this.bus=c.createGain();this.bus.connect(this.out);}
+   this.out.connect(ceiling).connect(c.destination);this.shelter=new Shelter(c,this.out);this.bus=c.createGain();this.bus.connect(this.out);}
  set(m:Morph,t:number){
-   if(this.grain?.autoAir&&!m.autoAir)this.duck?.gain.setTargetAtTime(1,t,.08);
+   if(this.grain?.autoAir&&!m.autoAir&&this.duck){
+     this.duck.gain.cancelScheduledValues(t)
+     this.duck.gain.setTargetAtTime(1,t,.08)
+   }
    this.grain=m;
    const moving=!!this.loop&&m.air===4&&m.soundId!==this.fileId;
    if(moving&&this.wait(t)<.15)t+=this.wait(t);
    const mode=m.air??0,level=airVolume(m.airLevel);
    const id=mode===4?m.soundId??'':'';
    if(mode!==this.mode||id!==this.fileId){
-     this.serial=0;this.lastGrain=-Infinity;this.stopLoop(t);this.fileId=id;
+     this.reset(t);this.serial=0;this.lastGrain=-Infinity;this.stopLoop(t);this.fileId=id;
      this.bus.gain.setTargetAtTime(0,t,.014);
-     this.bus=this.ctx.createGain();this.bus.connect(this.out);
+     this.bus=this.ctx.createGain();this.bus.connect(mode===4?this.out:this.shelter.input);
      this.pattern=new Pattern();this.mode=mode;this.level=-1;this.bus.gain.value=0;
      if(mode&&mode<4){const k=mode-1;this.buffers[k]??=sample(this.ctx,k);if(mode===3)this.buffers[3]??=sample(this.ctx,3);}
    }
@@ -104,7 +117,7 @@ class Layer{
    this.started=t;this.loop=source;this.duck=g;
  }
  hit(n:number,v:number,t:number){
-   if(this.mode>=5){this.dust(n,v,t);return;}
+
    if(this.mode===4){
      this.begin(t);
      if(this.grain?.autoAir&&this.duck){
@@ -113,15 +126,33 @@ class Layer{
       const gain=this.duck.gain;
       gain.cancelScheduledValues(t);
       gain.setTargetAtTime(densityGain(this.density),t,.08);
-      gain.setTargetAtTime(1,t+.48,.55);
+      gain.setTargetAtTime(0,t+2.4,.48);
      }
      return;
    }
+   if(!this.mode)return
+   const p=this.ear.attack(n,v,t)
+   this.shelter.follow(p,t)
+   if(this.pitch!==undefined&&(!this.ear.supports(this.pitch)||!p.tonal)){
+     this.response?.gain.setTargetAtTime(0,t,.016)
+     this.pitch=undefined
+   }
+   if(!p.air||this.mode===2&&!p.tonal||this.mode===3&&n>55)return
+   if(this.mode>=5&&t-this.lastGrain<.68)return
+   this.response?.gain.setTargetAtTime(0,t,.035)
+   const group=this.response=this.ctx.createGain()
+   group.connect(this.bus)
+   if(this.mode>=5){this.dust(n,v,t,group);return}
+   if(this.mode===2)this.pitch=n
    for(const [k,wait,speed,amp] of this.pattern.hit(this.mode,n,v,t)){
+     if(k===3)continue // no metronomic reply between gestures
      const s=this.ctx.createBufferSource(),g=this.ctx.createGain();
      s.buffer=this.buffers[k]??=sample(this.ctx,k);
-     s.playbackRate.value=speed;g.gain.value=amp;
-     s.connect(g).connect(this.bus);s.start(t+wait);
+     // Fold into a gentle octave while preserving the played pitch class.
+     s.playbackRate.value=k===1?2**(((n-21)%12)/12-1):speed
+     g.gain.value=amp;
+     s.connect(g).connect(group);s.start(t+wait)
+     if(k===1){g.gain.setTargetAtTime(0,t+1.25,.12);s.stop(t+2)}
    }
  }
 }
@@ -159,12 +190,14 @@ export async function prepareFiles(events:Event[],keep:string){
 }
 export function startFileLoop(){if(!capturing&&live?.mode===4)live.begin(live.ctx.currentTime)}
 export function nextTurn(){return live&&ctx?live.wait(ctx.currentTime):0}
-export function endLoop(){if(live)live.stopLoop(live.ctx.currentTime);}
+export function endLoop(){if(live){live.stopLoop(live.ctx.currentTime);live.reset(live.ctx.currentTime)}}
 export function configureAir(m:Morph){
  if(capturing||!ctx)return;
  if(!m.air){silence();return;}
  live??=new Layer(ctx);live.set(m,ctx.currentTime);
 }
+export function airRelease(n:number){live?.ear.release(n)}
+export function airPedal(on:boolean){live?.ear.pedal(on)}
 export function airNote(n:number,v:number){if(!capturing&&live)live.hit(n,v,live.ctx.currentTime);}
 export function usesAir(events:Event[]){return events.some(e=>e.kind==='setting'&&e.morph.air);}
 export async function renderAtmosphere(events:Event[],duration:number):Promise<PCM>{
@@ -186,7 +219,9 @@ export async function mixAir(raw:PCM,events:Event[],offset=.2){
  for(const e of events){
    const t=offset+e.t/1000;
    if(e.kind==='setting')layer.set(e.morph,t);
-   if(e.kind==='boundary')layer.stopLoop(t);
+   if(e.kind==='boundary'){layer.stopLoop(t);layer.reset(t)}
+   if(e.kind==='pedal')layer.ear.pedal(e.on)
+   if(e.kind==='off')layer.ear.release(e.n)
    if(e.kind==='on')layer.hit(e.n,e.v,t);
  }
  const rendered=await c.startRendering();

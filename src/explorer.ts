@@ -1,7 +1,7 @@
 import {NativeMorph} from './nativeMorph';
 import type {Morph} from './morph';
 import {readMidi,type Hit} from './demoMidi';
-import {airNote,silence,configureAir} from './air';
+import {airNote,airRelease,airPedal,silence,configureAir} from './air';
 
 async function asset(name:string){
  const r=await fetch('./explorer/'+name);
@@ -112,9 +112,9 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   const elapsed=performance.now()-start;
   while(cursor<hits.length&&hits[cursor].time<=elapsed){
    const {ch,n,v}=hits[cursor++];
-   if(n===-1){if(v>=64)pedals.add(ch);else pedals.delete(ch);engine.sustain(!!pedals.size)}
+   if(n===-1){if(v>=64)pedals.add(ch);else pedals.delete(ch);engine.sustain(!!pedals.size);airPedal(!!pedals.size)}
    else if(v){keys.set(n,ch);engine.on(n,v);signal(n,v);airNote(n,v)}
-   else if(keys.get(n)===ch){keys.delete(n);engine.off(n)}
+   else if(keys.get(n)===ch){keys.delete(n);engine.off(n);airRelease(n)}
   }
   if(elapsed>hits.at(-1)!.time+1200){clear();cursor=0;start=performance.now();configure(profile,mix)}
  }
@@ -123,7 +123,7 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   void c.resume();start=performance.now()-position;
   timer=window.setInterval(tick,10);configure(profile,mix);
   for(let i=0;i<cursor;i++)if(hits[i].n===-1){const {ch,v}=hits[i];if(v>=64)pedals.add(ch);else pedals.delete(ch)}
-  engine.sustain(!!pedals.size);tick();
+  engine.sustain(!!pedals.size);airPedal(!!pedals.size);tick();
  }
  return {configure,pause,play,async load(source:string|File){
   const id=++version;pause();
@@ -133,3 +133,4 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   hits=readMidi(new Uint8Array(data));position=cursor=0;play();
  },dispose(){version++;pause();synth.dispose()}};
 }
+

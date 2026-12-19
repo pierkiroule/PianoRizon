@@ -1,3 +1,4 @@
+import {Justesse,Shelter} from './justesse.ts'
 import type {PCM} from './edition'
 import type {Event} from './score'
 export type Seat='Pianiste'|'Confident'|'Auditeur'
@@ -52,7 +53,7 @@ function material(c:BaseAudioContext,kind:number,variant:number){
   seed=(Math.imul(seed,1664525)+1013904223)>>>0
   const t=i/c.sampleRate,u=i/a.length
   y+=.22*(seed/2147483648-1-y)
-  const wood=Math.sin(6.283*t*(125+variant*17+55*Math.exp(-t*80)))
+  const wood=Math.sin(6.283*t*(125+variant*17))
   a[i]=(kind===2?y*(.6+.4*Math.sin(91*t)):y+.26*wood)*Math.min(1,t*(kind===2?28:700))*Math.exp(-6*u)
  }
  return b
@@ -62,25 +63,40 @@ export class Touch{
  buffers:AudioBuffer[]=[]
  lanes:GainNode[]=[]
  count=0
- last=-1
+ ear=new Justesse()
+ shelter:Shelter
+ voice?:GainNode
+ reset(t=this.c.currentTime){
+  this.voice?.gain.setTargetAtTime(0,t,.009)
+  this.voice=undefined
+  this.ear=new Justesse()
+ }
  constructor(c:BaseAudioContext,out:AudioNode,s:Scene){
   this.c=c
+  this.shelter=new Shelter(c,out)
   for(let i=0;i<12;i++)this.buffers.push(material(c,i>>2,i%4))
   const a=seats[s.seat]
   for(const x of [-.8,-.4,0,.4,.8]){
    const g=c.createGain();g.gain.value=a.near
-   g.connect(position(c,s.phones,x*a.reach,-a.depth)).connect(out)
+   g.connect(position(c,s.phones,x*a.reach,-a.depth)).connect(this.shelter.input)
    this.lanes.push(g)
   }
  }
  hit(n:number,v:number,t:number,mix:number,off=false){
-  if(!mix||t-this.last<.046)return
-  this.last=t
-  const i=++this.count,kind=off?1:i%7===0?2:0
+  if(off){this.ear.release(n);return}
+  const p=this.ear.attack(n,v,t)
+  this.shelter.follow(p,t)
+  if(!p.tonal||!mix)this.voice?.gain.setTargetAtTime(0,t,.009)
+  if(!mix||!p.touch)return
+  this.voice?.gain.setTargetAtTime(0,t,.009)
+  const i=++this.count,kind=!p.tonal?2:i%7===0?2:i%3===0?1:0
   const src=this.c.createBufferSource(),g=this.c.createGain()
   src.buffer=this.buffers[kind*4+(i+n)%4]
-  src.playbackRate.value=.84+.003*n
-  g.gain.value=Math.sqrt(mix)*(.016+.042*Math.min(1,v/127))*(off?.48:1)
+  this.voice=g
+  // Put the short wood resonance on a played octave, never a new chord tone.
+  const hz=110*2**(((n-21)%12)/12)
+  src.playbackRate.value=kind===2?.86+.001*n:hz/(125+17*((i+n)%4))
+  g.gain.value=Math.sqrt(mix)*(.016+.042*Math.min(1,v/127))*(kind===1?.64:1)
   const lane=kind===2?(i%2?0:4):Math.max(0,Math.min(4,Math.round((n-60)/17)+2))
   src.connect(g).connect(this.lanes[lane])
   src.start(t+(kind===2?.055:.004))
@@ -90,7 +106,10 @@ export function scoreTouch(c:BaseAudioContext,out:AudioNode,s:Scene,events:Event
  if(!s.touch)return
  const layer=new Touch(c,out,s);let mix=0
  for(const e of events){
-  if(e.kind==='setting')mix=e.mix
+  const t=.2+e.t/1000
+  if(e.kind==='boundary')layer.reset(t)
+  if(e.kind==='pedal')layer.ear.pedal(e.on)
+  if(e.kind==='setting'){mix=e.mix;if(!mix)layer.reset(t)}
   if(e.kind==='on'||e.kind==='off')layer.hit(e.n,e.v,.2+e.t/1000,mix,e.kind==='off')
  }
 }
