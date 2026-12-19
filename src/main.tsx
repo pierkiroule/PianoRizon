@@ -374,6 +374,29 @@ function App(){
    calibrating.current=false;setBusy(false);
   }
  }
+ async function connectionJingle(engine:NativeMorph,name:string){
+  if(transport.current||engine!==native.current)return;
+  const ctrl=new AbortController(),signal=ctrl.signal;
+  transport.current=ctrl;setBusy(true);calibrating.current=true;
+  const tone=state.current.profile;
+  const phrase=async()=>{engine.panic();engine.setCaptureLevel(.62);engine.configure({...tone,midiOff:false},0);
+   for(const note of [60,67,72,76]){signal.throwIfAborted();engine.on(note,58);await delay(210,signal);engine.off(note);await delay(70,signal)}
+  };
+  try{
+   reportBalance('Signature PianoRizon · vérification…');
+   let selected;
+   try{let preferred='';try{preferred=localStorage.getItem('po-usb-input')||''}catch{};selected=reliefInputs(await discoverInputs(false),preferred).selected}catch{}
+   signal.throwIfAborted();
+   if(selected){
+    const pcm=await isolatedCapture(()=>captureEdition(selected.deviceId,phrase,signal,650,true));
+    if(pcm.peak>.001){const level=Math.max(.35,Math.min(.72,.62*.65/pcm.peak));try{localStorage.setItem('po-capture-level:'+name,String(level))}catch{};reportBalance('Signature jouée · niveau Studio calibré.');setMessage('MIDI connecté · retour audio mesuré.')}
+    else{reportBalance('Signature jouée · retour audio silencieux.');setMessage('MIDI connecté · audio à vérifier.')}
+   }else{await phrase();reportBalance('Signature jouée · USB Audio non détecté.');setMessage('MIDI connecté · audio non vérifié.')}
+  }catch(e){if(!signal.aborted){reportBalance('Vérification audio indisponible.');setMessage('MIDI connecté · calibration à relancer.')}}finally{
+   engine.panic();engine.setCaptureLevel(1);if(engine===native.current)engine.configure(state.current.profile,state.current.mix);
+   if(transport.current===ctrl)transport.current=null;calibrating.current=false;setBusy(false);
+  }
+ }
  function handleMidi(d:Uint8Array){if(transport.current)return;const e=decodePianoMessage(d);if(!e)return;
   if(viewRef.current==='loop'&&loop.current?.midi(e))return;
   if(viewRef.current==='lab')window.dispatchEvent(new CustomEvent('po-lab-midi',{detail:e}));
@@ -397,7 +420,7 @@ function App(){
       answered.current=id;
       setResponseId(id);
     }
-  });for(const tone of MORPHS)n.setBalance(tone,savedTrim(tone,m.output?.name??"Yamaha"));native.current=n;n.configure(state.current.profile,state.current.mix);setConnectedName(m.output?.name??'Yamaha');setReady(true);setManualPorts(false);setMessage('');midiSeenRef.current=false;setMidiSeen(false);
+  });for(const tone of MORPHS)n.setBalance(tone,savedTrim(tone,m.output?.name??"Yamaha"));native.current=n;n.configure(state.current.profile,state.current.mix);setConnectedName(m.output?.name??'Yamaha');setReady(true);setManualPorts(false);setMessage('');midiSeenRef.current=false;setMidiSeen(false);void connectionJingle(n,m.output?.name??'Yamaha');
  }catch(e){if(g===generation.current){resetNative();setMessage(String(e));setManualPorts(true);}}finally{connecting.current=false;if(g===generation.current)setLoading(false);}
  }
  function refreshPorts(m:PianoMidi,p:UsbPorts){if(m!==midi.current)return;setPorts(p);if(native.current||connecting.current)return;
@@ -467,7 +490,8 @@ function App(){
  if(device){const snapshot={...workRef.current,title:clips.length===1?clips[0].name:workRef.current.title,clips:structuredClone(clips)};const raw=await isolatedCapture(async()=>{
    const engine=native.current!;
    try{
-    for(const level of [.72,.42]){
+    let initial=.72;try{const saved=Number(localStorage.getItem('po-capture-level:'+connectedName));if(saved>=.35&&saved<=.72)initial=saved}catch{}
+    for(const level of [initial,Math.min(.42,initial*.65)]){
      controller.signal.throwIfAborted();panicSound();engine.setCaptureLevel(level);
      lastProgress=-150;setPosition(0);
      setWorkMessage(level>.5?'Capture du piano · sortie audio suspendue':'Crête trop forte · deuxième lecture à niveau réduit');
@@ -692,7 +716,7 @@ function App(){
  {ready&&<details className="usb-help"><summary>Calibrage automatique des volumes</summary>
  <p>La compensation du toucher est automatique. Pour affiner cet Orizon, le piano jouera quatre notes deux fois. Baisse le volume d’écoute et laisse le clavier libre.</p>
  {calibrating.current?<button onClick={()=>transport.current?.abort()}>Annuler la mesure</button>:<>
- <button className="primary" disabled={busy||recording} onClick={()=>void calibrate(false,true)}>Calibrer tous les Horizons</button><p>Plusieurs minutes · USB Audio requis · résultats conservés sur cet appareil.</p><button disabled={busy||recording} onClick={()=>void calibrate()}>Calibrer cet Horizon uniquement</button>
+ <button className="primary" disabled={busy||recording} onClick={()=>{if(native.current)void connectionJingle(native.current,connectedName)}}>Signature · calibrer la connexion et le Studio</button><button disabled={busy||recording} onClick={()=>void calibrate(false,true)}>Calibrage approfondi des Horizons</button><p>Plusieurs minutes · USB Audio requis · résultats conservés sur cet appareil.</p><button disabled={busy||recording} onClick={()=>void calibrate()}>Calibrer cet Horizon uniquement</button>
  <button disabled={busy||recording} onClick={()=>void calibrate(true)}>Tester la stéréo · deux notes</button>
  <button disabled={busy||recording} onClick={()=>{
   try{localStorage.removeItem(trimKey(profile,connectedName))}catch{return reportBalance('Stockage indisponible.')}
