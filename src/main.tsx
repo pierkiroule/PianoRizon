@@ -297,6 +297,21 @@ function App(){
    }else if(!ready&&!profile.air)silence();},[profile,busy,ready,awake,chopping,view,original]);
  useEffect(()=>{if(transport.current)return;Synth.configure(profile.resonance,mix);native.current?.configure(profile,mix);take.current?.configure(profile,mix,performance.now());},[profile,mix,ready,busy]);
  useEffect(()=>{const hide=()=>{if(document.hidden){if(player.current)pauseDemo();else stop();}};document.addEventListener('visibilitychange',hide);window.addEventListener('pagehide',stop);return()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',stop);stop();};},[]);
+ const [tuningOpen,setTuningOpen]=useState(false);
+ const [tuning,setTuning]=useState(()=>{try{const n=Number(localStorage.getItem('po-tuning'));return n>=415&&n<=466?n:440}catch{return 440}});
+ const [detectedLa,setDetectedLa]=useState<number|null>(null);
+ useEffect(()=>{Synth.tune(tuning);try{localStorage.setItem('po-tuning',String(tuning))}catch{}},[tuning]);
+ function detectLa(pcm:PCM){
+  const x=pcm.channels[0],rate=pcm.rate;
+  const length=Math.floor(rate*.22);
+  if(!x||x.length<length)return null;
+  let start=0,best=0;
+  for(let i=0;i+length<x.length;i+=Math.floor(length/2)){let energy=0;for(let j=i;j<i+length;j+=8)energy+=x[j]*x[j];if(energy>best){best=energy;start=i}}
+  if(best<.0001)return null;
+  let peak=0,hz=440;
+  for(let f=415;f<=466;f+=.2){let re=0,im=0;for(let j=0;j<length;j+=2){const w=.5-.5*Math.cos(2*Math.PI*j/length),p=2*Math.PI*f*j/rate;re+=x[start+j]*w*Math.cos(p);im+=x[start+j]*w*Math.sin(p)}const power=re*re+im*im;if(power>peak){peak=power;hz=f}}
+  return peak>best*10&&hz>415.3&&hz<465.7?Math.round(hz*10)/10:null;
+ }
  const [balanceStatus,reportBalance]=useState('');
  const captureGrains=useRef<{start:number;items:{time:number;n:number}[]}|null>(null);
  const calibrating=useRef(false);
@@ -374,13 +389,13 @@ function App(){
    calibrating.current=false;setBusy(false);
   }
  }
- async function connectionJingle(engine:NativeMorph,name:string){
+ async function connectionJingle(engine:NativeMorph,name:string,laOnly=false){
   if(transport.current||engine!==native.current)return;
   const ctrl=new AbortController(),signal=ctrl.signal;
   transport.current=ctrl;setBusy(true);calibrating.current=true;
   const tone=state.current.profile;
   const phrase=async()=>{engine.panic();engine.setCaptureLevel(.62);engine.configure({...tone,midiOff:false},0);
-   for(const note of [60,67,72,76]){signal.throwIfAborted();engine.on(note,58);await delay(210,signal);engine.off(note);await delay(70,signal)}
+   for(const note of (laOnly?[69]:[60,67,72,76])){signal.throwIfAborted();engine.on(note,58);await delay(laOnly?900:210,signal);engine.off(note);await delay(70,signal)}
   };
   try{
    reportBalance('Signature PianoRizon · vérification…');
@@ -389,6 +404,7 @@ function App(){
    signal.throwIfAborted();
    if(selected){
     const pcm=await isolatedCapture(()=>captureEdition(selected.deviceId,phrase,signal,650,true));
+    if(laOnly){const hz=detectLa(pcm);setDetectedLa(hz);if(hz!==null)setTuning(hz);reportBalance(hz===null?'La non mesurable.':('La détecté : '+hz+' Hz'));return}
     if(pcm.peak>.001){const measured=Math.max(.35,Math.min(.72,.62*.65/pcm.peak));try{const old=Number(localStorage.getItem('po-capture-level:'+name));const level=old>=.35&&old<=.72?Math.min(measured,old*.8+measured*.2):measured;localStorage.setItem('po-capture-level:'+name,String(level))}catch{};reportBalance('Signature jouée · niveau Studio calibré.');setMessage('MIDI connecté · retour audio mesuré.')}
     else{reportBalance('Signature jouée · retour audio silencieux.');setMessage('MIDI connecté · audio à vérifier.')}
    }else{await phrase();reportBalance('Signature jouée · USB Audio non détecté.');setMessage('MIDI connecté · audio non vérifié.')}
@@ -623,7 +639,7 @@ function App(){
  pins:pinned.length?<div className="pins">{pinned.map(x=><button key={x.id} onClick={x.run}>{x.name}</button>)}</div>:null
  };
  return <main className={"morph-app atelier-app "+(immersive?"immersive ":"")+"instrument console "+(world?"patine ":"prisme ")+(awakePanel?"awake":"asleep")} onPointerDownCapture={()=>{wake();if(!busy&&(!touchLayer.current||padContext()?.state==='suspended'))armTouch()}} onFocusCapture={wake} style={{"--edition":themeColor} as React.CSSProperties}> {intro&&<Cosmos slot={setAudioSlot} connect={connectPiano} loading={loading} explore={!ready&&!recording&&!busy?explore:undefined} account={account} update={setAccount} resume={!first} current={displayName} world={world} recording={recording} ready={ready} name={connectedName} status={message} scan={()=>void scan()} choose={start=>{chooseBase(start);closeIntro()}} close={closeIntro}/>}
- <header className="atelier-header"><button className="signature" disabled={busy} onClick={()=>{if(demo)stop();setIntro(true)}} aria-label="Retour à l’accueil pianOrizon"><span>pian<em>O</em>rizon<sup>•°</sup></span><small className="home-caption">Accueil</small></button><button className="link-usb" onClick={()=>navigate('usb')}><i className={ready?'on':''}/>{audioLive&&audioFX?'Piano + son':ready?'Piano connecté':'Connecter'}</button><button className="quiet" hidden={view!=="play"} onClick={()=>setImmersive(v=>!v)} aria-pressed={immersive}>{immersive?"Quitter":"Immersion"}</button>
+ {tuningOpen&&<div style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(0,0,0,.7)',display:'grid',placeItems:'center',padding:16}} onClick={()=>setTuningOpen(false)}><section role="dialog" aria-modal="true" aria-label="Accordage" onClick={e=>e.stopPropagation()} style={{width:'min(100%,360px)',background:'#211c28',color:'#ffe5d2',border:'1px solid #ffc99b55',borderRadius:22,padding:20,display:'grid',gap:12}}><button className="quiet" onClick={()=>setTuningOpen(false)}>Fermer ×</button><h2>Accordage•°</h2><strong style={{fontSize:36,textAlign:'center'}}>{tuning.toFixed(1)} Hz</strong><input aria-label="Fréquence du La" type="range" min={415} max={466} step={.1} value={tuning} onChange={e=>setTuning(Number(e.target.value))}/><button disabled={busy} onClick={()=>setTuning(440)}>La 440 Hz</button><button disabled={!ready||busy||recording} onClick={()=>{if(native.current)void connectionJingle(native.current,connectedName,true)}}>Mesurer le La du piano</button><small>{detectedLa===null?'USB Audio requis pour la mesure.':'La mesuré : '+detectedLa+' Hz'}</small><small role="status">{balanceStatus}</small><small>Accorde les résonances Synth en direct et dans le Studio, sans modifier le piano physique.</small></section></div>}<header className="atelier-header"><button className="signature" disabled={busy} onClick={()=>{if(demo)stop();setIntro(true)}} aria-label="Retour à l’accueil pianOrizon"><span>pian<em>O</em>rizon<sup>•°</sup></span><small className="home-caption">Accueil</small></button><button className="link-usb" onClick={()=>navigate('usb')}><i className={ready?'on':''}/>{audioLive&&audioFX?'Piano + son':ready?'Piano connecté':'Connecter'}</button><button className="quiet" hidden={view!=="play"} aria-label="Accordage" onClick={()=>setTuningOpen(true)}>La · {tuning.toFixed(1)} Hz</button><button className="quiet" hidden={view!=="play"} onClick={()=>setImmersive(v=>!v)} aria-pressed={immersive}>{immersive?"Quitter":"Immersion"}</button>
  </header>
  {!demo&&!ready&&!immersive&&<button className="requirements" onClick={()=>navigate('usb')}>
  <span><strong>Matériel requis</strong> · Piano avec MIDI USB et interface audio USB intégrée</span><span>Vérifier ›</span></button>}
