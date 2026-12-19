@@ -134,9 +134,12 @@ function App(){
   if(connecting)return
   setConnecting(true);tell('')
   try{
-   await activate()
    if(!navigator.requestMIDIAccess)throw Error('Ce navigateur ne permet pas la connexion au piano. Utilise un navigateur compatible Web MIDI.')
-   const a=access.current??await navigator.requestMIDIAccess({sysex:false});access.current=a
+   const midiRequest=access.current?Promise.resolve(access.current):navigator.requestMIDIAccess({sysex:false})
+   const audioRequest=activate().then(()=>null,e=>err(e))
+   const a=await midiRequest;access.current=a
+   const audioError=await audioRequest
+   if(audioError)throw Error('Audio : '+audioError)
    a.onstatechange=()=>refresh(a);refresh(a)
    const ports=[...a.inputs.values()].filter(p=>p.state==='connected')
    if(!ports.length)tell('Branche ton piano avec un câble USB de données.')
