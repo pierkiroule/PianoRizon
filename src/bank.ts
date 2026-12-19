@@ -49,7 +49,22 @@ export class Habitat{
   this.voices[lane]=g
   src.buffer=decoded[i];src.playbackRate.value=rate
   g.gain.value=amp;p.pan.value=pan
-  src.connect(g).connect(p).connect(bus);src.start(t)
+  src.connect(g).connect(p).connect(bus);src.onended=()=>{src.disconnect();g.disconnect();p.disconnect()};src.start(t)
+ }
+ // A short, windowed fragment of a recorded material, not a new melody.
+ sow(bus:GainNode,i:number,n:number,v:number,t:number){
+  const b=decoded[i];if(!b||b.duration<=0)return
+  const c=bus.context,src=c.createBufferSource(),g=c.createGain(),p=c.createStereoPanner(),filter=c.createBiquadFilter()
+  const k=this.index,rate=.55+.12*(k%4),length=Math.min(b.duration,.12+.07*(k%4))
+  const offset=Math.max(0,b.duration-length)*((k*0.61803398875)%1)
+  const duration=length/rate,amp=.065*(.35+.65*v/127)
+  src.buffer=b;src.playbackRate.value=rate
+  filter.type='lowpass';filter.frequency.value=1800+v*22
+  p.pan.value=Math.sin(k*2.399)*.82
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+duration*.24);g.gain.linearRampToValueAtTime(0,t+duration)
+  src.connect(filter).connect(g).connect(p).connect(bus)
+  src.onended=()=>{src.disconnect();filter.disconnect();g.disconnect();p.disconnect()}
+  src.start(t,offset,length)
  }
  attack(bus:GainNode,n:number,v:number,t:number,allowed:boolean,tonal:boolean){
   this.notes.set(n,v)
@@ -59,7 +74,8 @@ export class Habitat{
   if(!pool.length)return
   const i=pool[this.index++%pool.length]
   this.lastHome=t
-  this.play(bus,i,t,i===2?.07:.105,Math.sin(this.index*2.4)*.52,.91+.025*(this.index%5))
+  this.sow(bus,i,n,v,t)
+  if(v<85&&pool.length>1)this.sow(bus,pool[this.index%pool.length],n,v,t+.18)
  }
  release(bus:GainNode,n:number,t:number){
   const v=this.notes.get(n)
