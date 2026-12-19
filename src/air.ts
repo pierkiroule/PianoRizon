@@ -1,7 +1,7 @@
 import {VIVARIUM,Habitat,selection,prepareBank} from './bank.ts'
 import {Justesse,Shelter} from './justesse.ts'
 import {airVolume,airCeiling} from './airLevel.ts';
-import {remaining,densityGain} from './arrange.ts';
+import {remaining} from './arrange.ts';
 import {grains,texture} from './grain.ts';
 import {bufferFor,loadSound,releaseExcept} from './sounds.ts';
 import type {Morph} from './morph.ts';
@@ -92,6 +92,36 @@ class Layer{
    });
  }
 
+ // Select diverse energetic fragments once per imported landscape.
+ material?:AudioBuffer; seeds:number[]=[];
+ sowFile(n:number,v:number,t:number){
+   const b=bufferFor(this.fileId);if(!b)return;
+   if(this.material!==b){
+     this.material=b;this.seeds=[];
+     const a=b.getChannelData(0),hop=Math.max(1,Math.floor(b.sampleRate*.18)),scores:{at:number;score:number}[]=[];
+     let previous=0;
+     for(let i=0;i+hop<a.length;i+=hop){
+       let energy=0,detail=0;
+       for(let j=i+1;j<i+hop;j+=8){energy+=a[j]*a[j];detail+=Math.abs(a[j]-a[j-1]);}
+       const rms=Math.sqrt(energy/(hop/8)),score=rms*.4+Math.max(0,rms-previous)+detail/(hop/8)*.3;
+       previous=rms;if(rms>.003)scores.push({at:i/b.sampleRate,score});
+     }
+     scores.sort((a,b)=>b.score-a.score);
+     for(const x of scores){if(this.seeds.every(y=>Math.abs(y-x.at)>.35))this.seeds.push(x.at);if(this.seeds.length>=24)break;}
+   }
+   if(!this.seeds.length||t-this.lastGrain<.65)return;
+   this.density=this.density*Math.exp(-(t-this.lastHit)/.75)+.45+v/150;this.lastHit=t;
+   if(this.density>2.8)return;
+   this.lastGrain=t;
+   const k=++this.serial,at=this.seeds[k%this.seeds.length],rate=.65+(k%5)*.09;
+   const length=Math.min(b.duration-at,.18+(k%4)*.09);if(length<=0)return;
+   const dur=length/rate,src=this.ctx.createBufferSource(),g=this.ctx.createGain(),pan=this.ctx.createStereoPanner(),filter=this.ctx.createBiquadFilter();
+   src.buffer=b;src.playbackRate.value=rate;filter.type='lowpass';filter.frequency.value=1200+v*22;
+   pan.pan.value=Math.sin(k*2.399+n*.02)*.8;
+   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.32*(.4+v/127),t+dur*.25);g.gain.linearRampToValueAtTime(0,t+dur);
+   src.connect(filter).connect(g).connect(pan).connect(this.bus);
+   src.onended=()=>{src.disconnect();filter.disconnect();g.disconnect();pan.disconnect()};src.start(t,at,length);
+ }
  started=0;density=0;lastHit=-Infinity;duck?:GainNode;
  wait(t:number){return this.loop?.buffer?remaining(t,this.started,this.loop.buffer.duration):0}
  fileId='';loop?:AudioBufferSourceNode;
@@ -108,7 +138,9 @@ class Layer{
      this.duck.gain.cancelScheduledValues(t)
      this.duck.gain.setTargetAtTime(1,t,.08)
    }
+   const changedBehavior=this.grain?.autoAir!==m.autoAir;
    this.grain=m;
+   if(changedBehavior&&m.air===4){this.stopLoop(t);this.level=-1;}
    const moving=!!this.loop&&m.air===4&&m.soundId!==this.fileId;
    if(moving&&this.wait(t)<.15)t+=this.wait(t);
    const mode=m.air??0,level=airVolume(m.airLevel);
@@ -120,12 +152,12 @@ class Layer{
      this.pattern=new Pattern();this.mode=mode;this.level=-1;this.bus.gain.value=0;
      if(mode&&mode<4){const k=mode-1;this.buffers[k]??=sample(this.ctx,k);if(mode===3)this.buffers[3]??=sample(this.ctx,3);}
    }
-   if(moving)this.begin(t);
+   if(moving&&!m.autoAir)this.begin(t);
    if(level!==this.level){this.level=level;this.bus.gain.setTargetAtTime(mode===4?level*.55:level,t,.02);}
  }
  begin(t:number){
    const b=bufferFor(this.fileId);
-   if(!b||this.loop)return;
+   if(!b||this.loop||this.grain?.autoAir)return;
    const source=this.ctx.createBufferSource(),g=this.ctx.createGain();
    source.buffer=b;source.loop=true;source.connect(g).connect(this.bus);source.start(t);
    this.started=t;this.loop=source;this.duck=g;
@@ -133,15 +165,8 @@ class Layer{
  hit(n:number,v:number,t:number){
 
    if(this.mode===4){
+     if(this.grain?.autoAir){this.sowFile(n,v,t);return;}
      this.begin(t);
-     if(this.grain?.autoAir&&this.duck){
-      this.density=this.density*Math.exp(-(t-this.lastHit)/.75)+.45+v/150;
-      this.lastHit=t;
-      const gain=this.duck.gain;
-      gain.cancelScheduledValues(t);
-      gain.setTargetAtTime(densityGain(this.density),t,.08);
-      gain.setTargetAtTime(0,t+2.4,.48);
-     }
      return;
    }
    if(!this.mode)return
