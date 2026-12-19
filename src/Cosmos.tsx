@@ -1,4 +1,3 @@
-import {stageOrder,variants} from './morph';
 import React,{useEffect,useRef,useState} from 'react';
 import {discoverInputs} from './edition';
 import {choosePianoAudio} from './usbPiano';
@@ -52,10 +51,8 @@ export function Cosmos({slot,connect,loading,explore,ready,name,scan,status,choo
  </div>
  <button className={recording?'resume-sound':'quick-sound'} onClick={close}><span>{recording?'Revenir à la prise':resume?'Reprendre':ready?'Jouer':'Ouvrir sans connexion'} · <b>{current}</b></span><span>→</span></button>
  {explore&&<button className="quick-sound explore-start" onClick={explore}><b>▷　Explorer•°</b> Sans piano · Démos et MIDI</button>}
- {premium&&favorite>=0&&<button className="quick-sound" onClick={()=>choose(favorite)}>☆　{ALL[favorite].name} · {favorite>=24?'Résonance':favorite>=12?'Patine':'Prisme'}</button>}
- <h3>Choisissez votre cosmOrizon</h3>
- <div className="cosmos-pair">{['PRISME','PATINE','RÉSONANCE'].map((title,i)=><button key={title} aria-pressed={i*12===world} onClick={()=>i*12===world?close():choose(i*12)}>
- <Orb warm={!!i}/><b>{title}•°</b><small>{i===2?'COSMOS · Des particules naissent de ton jeu.':i?'Trois pianos à queue, du feutre aux fractures numériques.':'Pianos, cordes et orgues en dialogue.'}</small><span>{stageOrder(i*12).length} O•°</span></button>)}</div>
+ {premium&&favorite>=0&&<button className="quick-sound" onClick={()=>choose(favorite)}>☆　{ALL[favorite].name}</button>}
+ <p className="promise">Tous les Horizons sont réunis dans Piano.</p>
  {!(window as any).PianoAndroid&&<a href="https://github.com/pierkiroule/PianoRizon/releases/download/android-beta/pianOrizon.apk" style={{display:'block',textAlign:'center',padding:'12px 8px',color:'#ffdaba',fontSize:14,lineHeight:1.55,textDecoration:'none'}}>
   ↓ Télécharger l’application Android
   <small style={{display:'block',fontSize:12,opacity:.8}}>APK bêta · Android 10 ou plus · Installation facultative</small>
@@ -67,13 +64,13 @@ export function Cosmos({slot,connect,loading,explore,ready,name,scan,status,choo
  <div className="plan-options" role="group" aria-label="Formule simulée">
  {(['free','premium'] as const).map(plan=><button key={plan} aria-pressed={account.plan===plan} onClick={()=>change({plan})}>
  <b>{plan==='free'?'Freemium':'Premium'}</b>
- <small>{plan==='free'?'Les trois collections, leurs variantes, le Labo et les exports.':'Tous les outils et un raccourci vers votre O•° favori.'}</small>
+ <small>{plan==='free'?'Tous les Horizons, le Labo et les exports.':'Tous les outils et un raccourci vers votre O•° favori.'}</small>
  <span>{plan===account.plan?'✓ Formule active':plan==='free'?'Revenir à Freemium':'Simuler Premium'}</span>
  </button>)}</div>
  <div className="home-prefs">
  {premium&&<label>O•° épinglé à l’accueil
  <select value={favorite<0?'':account.favorite} onChange={e=>change({favorite:e.target.value})}><option value="">Aucun</option>
- {['PRISME','PATINE','RÉSONANCE'].map((x,i)=><optgroup key={x} label={x}>{ALL.slice(i*12,i*12+12).map(m=><option key={m.id} value={m.id}>{m.name}{variants.has(m.id)?' · archive':''}</option>)}</optgroup>)}</select></label>}
+ {ALL.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
  <label><input type="checkbox" checked={account.direct} onChange={e=>change({direct:e.target.checked})}/> Ouvrir directement mon piano au démarrage</label>
  <small>Le logo pianOrizon ramène à l’accueil. Changer de formule conserve vos prises et vos réglages dans ce navigateur.</small>
  </div>
