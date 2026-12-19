@@ -488,8 +488,8 @@ function App(){
  if(device){const snapshot={...workRef.current,title:clips.length===1?clips[0].name:workRef.current.title,clips:structuredClone(clips)};const raw=await isolatedCapture(async()=>{
    const engine=native.current!;
    try{
-    let initial=.72;try{const saved=Number(localStorage.getItem('po-capture-level:'+connectedName));if(saved>=.35&&saved<=.72)initial=saved}catch{}
-    for(const level of [initial,Math.min(.42,initial*.65)]){
+    let initial=.50;try{const saved=Number(localStorage.getItem('po-capture-level:'+connectedName));if(saved>=.35&&saved<=.72)initial=Math.min(.50,saved)}catch{}
+    for(const level of [initial,Math.min(.32,initial*.65),.22]){
      controller.signal.throwIfAborted();panicSound();engine.setCaptureLevel(level);
      lastProgress=-150;setPosition(0);
      setWorkMessage(level>.5?'Capture du piano · sortie audio suspendue':'Crête trop forte · deuxième lecture à niveau réduit');
@@ -501,7 +501,7 @@ function App(){
      },controller.signal,3500,allowMono);
      captureGrains.current=null;
      if(items.length)pcm.particles=items;
-     if(pcm.peak<.995){
+     if(pcm.peak<.85){
       // Only reduce gain from real performances: quiet playing must never trigger gain inflation.
       if(pcm.peak>.78){const next=Math.max(.35,Math.min(level,level*.68/pcm.peak));try{localStorage.setItem('po-capture-level:'+connectedName,String(next))}catch{}}
       return pcm;
@@ -513,7 +513,7 @@ function App(){
  });
  controller.signal.throwIfAborted();
  setWorkMessage('Entrée fermée · sauvegarde du piano…');
- balanceCapture(raw);
+ // Preserve the original capture headroom for mastering.
  controller.signal.throwIfAborted();invalidateMaster();install(raw,snapshot.clips[0]);
  {try{await archive(snapshot.clips[0].id,raw);setWorkMessage(raw.channels.length===1?'Piano mono · entrée USB fermée.':'Piano stéréo prêt · entrée USB fermée.');}catch{setWorkMessage('Stockage indisponible. Exporte ton original avant de quitter cette prise.');}}}
  else{if(usesAir(events))await unlock();await replay();await delay(3200,controller.signal);setWorkMessage('Lecture terminée.');}
