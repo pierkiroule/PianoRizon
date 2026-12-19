@@ -10,12 +10,14 @@ export class Resonator {
   this.voices=[]
   this.depth=this.target=this.patch=0
   this.pedal=false
+  this.balance=1
+  this.balanceSlew=1-Math.exp(-1/(rate*.12))
   this.slew=1-Math.exp(-1/(rate*.018))
  }
  message(e){
   const a=this.voices
   if(e.kind==='reset'){this.enabled=false;a.length=0;this.pedal=false;this.depth=this.target=0;return}
-  if(e.kind==='setting'){this.patch=e.patch;this.enabled=e.patch!=null;this.target=Math.sqrt(Math.min(1,Math.max(0,e.mix)));return}
+  if(e.kind==='setting'){this.patch=e.patch;this.enabled=e.patch!=null;this.target=.38*Math.sqrt(Math.min(1,Math.max(0,e.mix)));return}
   if(e.kind==='pedal'){this.pedal=e.on;return}
   if(e.kind==='boundary'){this.pedal=false;for(const x of a)x.down=false;return}
   if(e.kind==='off'){for(const x of a)if(x.n===e.n)x.down=false;return}
@@ -72,7 +74,10 @@ export class Resonator {
     x.bloom*=1-3*dt
     left+=s*x.l;right+=s*x.r
    }
-   const gain=this.depth*1.18/Math.sqrt(1+.25*a.length)
+   // Smooth density compensation, shared by live and offline rendering.
+   const desired=1/Math.sqrt(1+.65*Math.max(0,a.length-1))
+   this.balance+=(desired-this.balance)*this.balanceSlew
+   const gain=this.depth*this.balance*1.18/Math.sqrt(1+.25*a.length)
    left*=gain;right*=gain
    l[i]=(add?l[i]:0)+left/(1+Math.abs(left))
    r[i]=(add?r[i]:0)+right/(1+Math.abs(right))
