@@ -5,9 +5,10 @@ import {ATELIER,orizonColor} from './sunset';
 import type {Study} from './collection';
 type Choice={key:string;name:string;morph:Morph;color:string};
 export function Fusion({studies,preview,world}:{world:number;studies:Study[];preview:(m:Morph)=>void}){
- const choices:Choice[]=[...MORPHS.slice(world,world+12).map((m,i)=>({key:m.id,name:m.name,morph:{...m,name:m.name},color:ATELIER[i+world].color})),...studies.map(s=>({key:s.id,name:s.name,morph:{...s.morph,name:s.name},color:orizonColor(s.morph,Math.max(0,MORPHS.findIndex(m=>m.id===s.morph.id)))}))];
- const [a,setA]=useState(choices[0].key),[b,setB]=useState(choices[2].key),[slot,setSlot]=useState(0),[result,setResult]=useState<Morph|null>(null),[generation,setGeneration]=useState(0),[weight,setWeight]=useState(.5);
- const left=choices.find(c=>c.key===a)??choices[0],right=choices.find(c=>c.key===b)??choices[2];
+ const choices:Choice[]=[...MORPHS.slice(world,world+12).map((m,i)=>({key:m.id,name:m.name,morph:{...m,name:m.name},color:ATELIER[i+world]?.color??orizonColor(m,i+world)})),...studies.map(s=>({key:s.id,name:s.name,morph:{...s.morph,name:s.name},color:orizonColor(s.morph,Math.max(0,MORPHS.findIndex(m=>m.id===s.morph.id)))}))];
+ const [a,setA]=useState(choices[0]?.key??''),[b,setB]=useState(choices[2]?.key??choices[0]?.key??''),[slot,setSlot]=useState(0),[result,setResult]=useState<Morph|null>(null),[generation,setGeneration]=useState(0),[weight,setWeight]=useState(.5);
+ const left=choices.find(c=>c.key===a)??choices[0],right=choices.find(c=>c.key===b)??choices[2]??choices[1]??choices[0];
+ if(!left||!right)return <section className="lab"><p className="lab-hint">Aucun Orizon disponible pour la fusion.</p></section>;
  function select(key:string,target=slot){if(target===0){setA(key);setSlot(1);}else{setB(key);setSlot(0);}setResult(null);}
  const color=(m:Morph)=>orizonColor(m,Math.max(0,MORPHS.findIndex(x=>x.id===m.id)));
  function fuse(){const m=cross(left.morph,right.morph,weight);setResult(m);setGeneration(n=>n+1);}
@@ -26,7 +27,7 @@ import {BASES,compose,initialRecipe,type Recipe} from './labRecipe';
 import {YAMAHA_VOICES} from './yamaha';
 export function Lab({studies,preview}:{studies:Study[];preview:(m:Morph)=>void}){
  const [r,setR]=useState<Recipe>(()=>({...initialRecipe,levels:[...initialRecipe.levels]})),[focus,setFocus]=useState(0);
- const m=compose(r),color=orizonColor(m,0),active=r.levels.filter(v=>v>0).length;
+ const m=compose(r),color=orizonColor(m,0),active=r.levels.filter((v,i)=>i!==7&&v>0).length;
  const level=(i:number,v:number)=>setR(old=>({...old,levels:old.levels.map((x,j)=>j===i?v:x)}));
  const set=<K extends keyof Recipe,>(k:K,v:Recipe[K])=>setR(old=>({...old,[k]:v}));
  // Index 7 controls a software preview envelope, unavailable on the USB piano.
@@ -42,9 +43,9 @@ export function Lab({studies,preview}:{studies:Study[];preview:(m:Morph)=>void})
  <defs><radialGradient id="core-light"><stop offset="0" stopColor={color} stopOpacity=".32"/><stop offset=".7" stopColor={color} stopOpacity=".08"/><stop offset="1" stopColor={color} stopOpacity="0"/></radialGradient></defs>
  {[55,85,116,132].map(rad=><circle key={rad} cx="180" cy="180" r={rad} fill="none" stroke="currentColor" opacity={rad===132?.22:.08} strokeWidth=".7"/>)}
  {Array.from({length:120},(_,i)=>{const a=i*Math.PI/60;return <line key={i} x1={180+128*Math.sin(a)} y1={180+128*Math.cos(a)} x2={180+(i%10===0?135:131)*Math.sin(a)} y2={180+(i%10===0?135:131)*Math.cos(a)} stroke="currentColor" opacity={i%10===0?.45:.15} strokeWidth=".7"/>})}
- {r.levels.map((v,i)=>{const [x,y]=polar(i,112);return v>0&&<path key={i} d={`M${x} ${y} Q${180+35*Math.cos(i)} ${180+35*Math.sin(i)} 180 180`} className="matrix-link" fill="none" stroke={color} strokeWidth={.7+v*.025} opacity={.3+v*.006}/>})}
+ {r.levels.map((v,i)=>{const [x,y]=polar(i,112);return i!==7&&v>0&&<path key={i} d={`M${x} ${y} Q${180+35*Math.cos(i)} ${180+35*Math.sin(i)} 180 180`} className="matrix-link" fill="none" stroke={color} strokeWidth={.7+v*.025} opacity={.3+v*.006}/>})}
  <circle cx="180" cy="180" r="70" fill="url(#core-light)"/>
- {r.levels.map((v,i)=>v>0&&<ellipse key={i} className="matrix-petal" cx="180" cy="180" rx={26+v*.19} ry={23+v*.17} transform={`rotate(${angle(i)*180/Math.PI} 180 180)`} fill={color} fillOpacity=".04" stroke={color} strokeOpacity=".7" strokeWidth=".8"/>)}
+ {r.levels.map((v,i)=>i!==7&&v>0&&<ellipse key={i} className="matrix-petal" cx="180" cy="180" rx={26+v*.19} ry={23+v*.17} transform={`rotate(${angle(i)*180/Math.PI} 180 180)`} fill={color} fillOpacity=".04" stroke={color} strokeOpacity=".7" strokeWidth=".8"/>)}
  </svg>
  {nativeSlots.map(i=>{const b=BASES[i];const [x,y]=polar(i,112);return <button key={b.name} className={'matrix-node '+(r.levels[i]?'linked ':'')+(focus===i?'focus':'')} style={{left:x/3.6+'%',top:y/3.6+'%','--strength':r.levels[i]/100} as React.CSSProperties} aria-label={b.name+' '+r.levels[i]+' pour cent'} aria-pressed={r.levels[i]>0} onClick={()=>select(i)}><span className="node-dot"/><span className="node-name">{b.name}</span></button>})}
  <button className="matrix-core" aria-label="Jouer le nouvel Orizon" onClick={()=>preview(m)}><span>O°</span><small>Jouer</small></button></div>
