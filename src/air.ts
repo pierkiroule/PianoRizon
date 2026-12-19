@@ -42,6 +42,22 @@ function sample(c:BaseAudioContext,k:number){
  }
  return b;
 }
+const seamless=new WeakMap<AudioBuffer,AudioBuffer>();
+function loopBuffer(c:BaseAudioContext,b:AudioBuffer){
+ const cached=seamless.get(b);if(cached)return cached;
+ const fade=Math.min(Math.floor(b.sampleRate*.16),Math.floor(b.length/4));
+ if(fade<2)return b;
+ const out=c.createBuffer(b.numberOfChannels,b.length-fade,b.sampleRate);
+ for(let k=0;k<b.numberOfChannels;k++){
+  const input=b.getChannelData(k),a=out.getChannelData(k);
+  a.set(input.subarray(fade));
+  for(let i=0;i<fade;i++){
+   const x=i/(fade-1),w=x*x*(3-2*x);
+   a[a.length-fade+i]=input[b.length-fade+i]*(1-w)+input[i]*w;
+  }
+ }
+ seamless.set(b,out);return out;
+}
 class Layer{
  habitat?:Habitat
  release(n:number,t:number){
@@ -109,6 +125,7 @@ class Layer{
      scores.sort((a,b)=>b.score-a.score);
      for(const x of scores){if(this.seeds.every(y=>Math.abs(y-x.at)>.35))this.seeds.push(x.at);if(this.seeds.length>=24)break;}
    }
+   if(!this.seeds.length&&b.duration>.02)this.seeds.push(0);
    if(!this.seeds.length||t-this.lastGrain<.65)return;
    this.density=this.density*Math.exp(-(t-this.lastHit)/.75)+.45+v/150;this.lastHit=t;
    if(this.density>2.8)return;
@@ -146,7 +163,7 @@ class Layer{
    const mode=m.air??0,level=airVolume(m.airLevel);
    const id=mode===4?m.soundId??'':mode===VIVARIUM?String(selection(m.habitat)):'';
    if(mode!==this.mode||id!==this.fileId){
-     this.reset(t);this.habitat=mode===VIVARIUM?new Habitat(selection(m.habitat)):undefined;this.serial=0;this.lastGrain=-Infinity;this.stopLoop(t);this.fileId=id;
+     this.reset(t);this.habitat=mode===VIVARIUM?new Habitat(selection(m.habitat)):undefined;this.serial=0;this.lastGrain=-Infinity;this.density=0;this.lastHit=-Infinity;this.stopLoop(t);this.fileId=id;
      this.bus.gain.setTargetAtTime(0,t,.014);
      this.bus=this.ctx.createGain();this.bus.connect(mode===4?this.out:this.shelter.input);
      this.pattern=new Pattern();this.mode=mode;this.level=-1;this.bus.gain.value=0;
@@ -159,7 +176,7 @@ class Layer{
    const b=bufferFor(this.fileId);
    if(!b||this.loop||this.grain?.autoAir)return;
    const source=this.ctx.createBufferSource(),g=this.ctx.createGain();
-   source.buffer=b;source.loop=true;source.connect(g).connect(this.bus);source.start(t);
+   source.buffer=loopBuffer(this.ctx,b);source.loop=true;source.connect(g).connect(this.bus);source.start(t);
    this.started=t;this.loop=source;this.duck=g;
  }
  hit(n:number,v:number,t:number){
@@ -295,4 +312,5 @@ export async function pianoMix(piano:PCM,events:Event[],withAir:boolean){
  await mixAir(mix,events);
  return mix;
 }
+
 

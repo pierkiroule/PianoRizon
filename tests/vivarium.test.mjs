@@ -27,12 +27,12 @@ test('Studio schedules the real WAV bank with note releases, pedal and USB prero
  })
  globalThis.OfflineAudioContext=class{
   destination={}
-  async decodeAudioData(url){return url.split('/').pop()}
-  createGain(){return {context:this,connect(next){return next},gain:{setTargetAtTime(){}}}}
+  async decodeAudioData(url){return {name:url.split('/').pop(),duration:1}}
+  createGain(){return {context:this,connect(next){return next},gain:{setTargetAtTime(){},setValueAtTime(){},linearRampToValueAtTime(){}}}}
   createWaveShaper(){return this.createGain()}
   createStereoPanner(){return {...this.createGain(),pan:{}}}
   createBiquadFilter(){return {...this.createGain(),frequency:{setTargetAtTime(){}},Q:{}}}
-  createBufferSource(){return {...this.createGain(),playbackRate:{},start(time){starts.push([this.buffer,Math.round(time*1000)])}}}
+  createBufferSource(){return {...this.createGain(),playbackRate:{},start(time){starts.push([this.buffer.name,Math.round(time*1000)])}}}
   async startRendering(){return {getChannelData:()=>Float32Array.of(0)}}
  }
  await mixAir({channels:[Float32Array.of(0)],frames:1,rate:48000,peak:0},[
@@ -41,5 +41,6 @@ test('Studio schedules the real WAV bank with note releases, pedal and USB prero
   {kind:'off',t:550,n:60,v:0},{kind:'pedal',t:900,on:false}
  ])
  assert.equal(library.length,11)
- assert.deepEqual(starts,[['book-flip.wav',200],['pedalD1.wav',320],['rel40.wav',750],['pedalU1.wav',1100]])
+ assert.deepEqual(starts,[['book-flip.wav',200],['book-place.wav',380],['pedalD1.wav',320],['rel40.wav',750],['pedalU1.wav',1100]])
 })
+

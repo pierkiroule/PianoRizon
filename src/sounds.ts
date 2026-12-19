@@ -21,7 +21,7 @@ export async function listSounds():Promise<Sound[]>{
  return keys.map(k=>({id:String(k).slice(0,64),name:String(k).slice(65)}));
 }
 export async function loadSound(c:BaseAudioContext,id:string,file?:File):Promise<Sound>{
- if(file&&(!/\.(wav|mp3)$/i.test(file.name)||file.size>40*1024*1024))throw Error('Choisis un WAV ou MP3 de 40 Mo maximum.');
+ if(file&&(!/\.(wav|mp3|m4a|aac|ogg|opus|webm|flac|mp4)$/i.test(file.name)||file.size>40*1024*1024))throw Error('Choisis un fichier audio de 40 Mo maximum.');
  if(!file){
    const item=(await listSounds()).find(x=>x.id===id);
    if(!item)throw Error('Son absent de ce navigateur. Réimporte le fichier original dans Mes sons.');
@@ -32,7 +32,7 @@ export async function loadSound(c:BaseAudioContext,id:string,file?:File):Promise
  const bytes=await file.arrayBuffer();
  const importing=!id;
  if(importing)id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
- const sound=await c.decodeAudioData(bytes).catch(()=>{throw Error('Ce son est illisible. Essaie un WAV ou MP3 non protégé.');});
+ const sound=await c.decodeAudioData(bytes).catch(()=>{throw Error('Ce son est illisible. Essaie un fichier WAV ou MP3 non protégé.');});
  if(sound.duration>180||sound.numberOfChannels>2)throw Error('Choisis un son mono ou stéréo de 3 minutes maximum.');
  const name=file.name;
  if(importing&&!(await listSounds()).some(x=>x.id===id)){
@@ -42,3 +42,4 @@ export async function loadSound(c:BaseAudioContext,id:string,file?:File):Promise
  return {id,name};
 }
 export function removeSound(x:Sound){return store(true,s=>s.delete(x.id+':'+x.name));}
+
