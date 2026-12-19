@@ -749,7 +749,7 @@ function App(){
   return ok;
  }}/>}
  {view==='sky'&&!chopping&&<div className="sky">
- <div className="work-actions"><button className="primary" disabled={busy||recording||readingSound||waiting} onClick={()=>void openLoop()}>◎ Looper•°</button>
+ <div className="work-actions">
  <button disabled={readingSound} onClick={()=>filePicker.current?.click()}>＋ WAV ou MP3</button><button disabled={busy||recording||readingSound} onClick={()=>void captureLandscape()}>● Capturer un paysage · 10 s</button></div>
  {sounds.length>0&&<Playlist sounds={sounds} disabled={readingSound||recording} save={async file=>{const ok=await selectSound('',file);if(ok)navigate('play');return ok}}/>}
  {recording&&<small>Termine ta prise MIDI pour accéder au looper.</small>}
@@ -807,12 +807,11 @@ function App(){
  {studies.length>0&&<div className="morph-presets atelier-editions">{studies.map((s,i)=><div key={s.id}><button disabled={busy} aria-pressed={savedPosition===i} onClick={()=>recallStudy(s)}><span className="living-orb" style={{'--orb':ATELIER[Math.max(0,MORPHS.findIndex(m=>m.id===s.morph.id))].color} as React.CSSProperties}/><span className="edition-number">O•° {stageIds.length+i+1} · Personnel</span><strong>{s.name}</strong></button><button disabled={busy} aria-label={'Supprimer '+s.name} onClick={()=>confirm('Supprimer '+s.name+' ?')&&setStudies(prev=>prev.filter(x=>x.id!==s.id))}>×</button></div>)}</div>}
  <details className="atelier-details"><summary>Favoris</summary><div className="pins">{pinList.map(x=><button key={x.id} aria-pressed={layout.pins.includes(x.id)} onClick={()=>setLayout({...layout,pins:toggle(layout.pins,x.id),show:[...new Set([...layout.show,'pins' as Tool])]})}>{x.name}</button>)}</div></details></>}
  {view==='lab'&&<section className="atelier-details tone">
- <header className="collection-intro"><span>CONSTRUIRE UN HORIZON · {labStep+1}/5</span><h3>{['Timbre','Résonance','Atmosphère','Sensibilité','Signature'][labStep]}</h3><p>{['Choisis la base et sa couleur sonore.','Façonne la profondeur et les échos.','Ajoute un milieu sonore si tu le souhaites.','Ajuste la réponse à ton jeu.','Nomme et conserve ton Horizon.'][labStep]}</p></header>
- <div className="pins">{['Timbre','Résonance','Atmosphère','Sensibilité','Signature'].map((name,i)=><button key={name} disabled={busy} aria-pressed={labStep===i} onClick={()=>setLabStep(i)}>{i+1} · {name}</button>)}</div>
- <div hidden={labStep!==0}><label>Base sonore<select disabled={busy} value={index} onChange={e=>{const i=Number(e.target.value);if(chooseBase(i))setCustom({...MORPHS[i]})}}>{MORPHS.map((m,i)=><option key={m.id} value={i}>{m.name}</option>)}</select></label>
+ <header className="collection-intro"><span>LABO•°</span><h3>Créer un Horizon</h3><p>Joue et façonne le son de ton piano.</p></header>
+ <div className="atelier-details"><h3>1 · Matière</h3><label>Base sonore<select disabled={busy} value={index} onChange={e=>{const i=Number(e.target.value);if(chooseBase(i))setCustom({...MORPHS[i]})}}>{MORPHS.map((m,i)=><option key={m.id} value={i}>{m.name}</option>)}</select></label>
  <div className="tone-grid">{[...detailDials,...extra].filter(d=>['brightness','octave','strings'].includes(d[0])).map(dial)}</div></div>
- <div hidden={labStep!==1}><p>Résonances MIDI · le son provient du piano physique.</p><div className="tone-grid">{[...detailDials,...extra].filter(d=>['reverb','chorus','echo','delay'].includes(d[0])).map(dial)}</div></div>
- <div hidden={labStep!==2}><div className="pins">{widgets.air}<button disabled={busy} onClick={()=>navigate('sky')}>Paysage sonore</button></div> <details className="atelier-details"><summary>Bibliothèque de matières</summary>{view==='lab'&&<Vivarium active={air===VIVARIUM} mask={air===VIVARIUM?habitat:0} level={airLevel} busy={busy||recording||readingSound}
+ <div className="atelier-details"><h3>2 · Résonance</h3><p>Résonances MIDI · le son provient du piano physique.</p><div className="tone-grid">{[...detailDials,...extra].filter(d=>['reverb','chorus','echo','delay','strings'].includes(d[0])).map(dial)}</div></div>
+ <div className="atelier-details"><h3>3 · Atmosphère</h3><div className="pins">{widgets.air}<button disabled={busy} onClick={()=>navigate('sky')}>Paysage sonore</button></div> <details className="atelier-details"><summary>Bibliothèque de matières</summary>{view==='lab'&&<Vivarium active={air===VIVARIUM} mask={air===VIVARIUM?habitat:0} level={airLevel} busy={busy||recording||readingSound}
  change={(mask,level)=>{
   cancelQueue()
   if(!mask){silence();setAir(0);return}
@@ -826,7 +825,7 @@ function App(){
   return true
  }}/>}</details>
 </div>
- <div hidden={labStep!==3}> <details className="atelier-details"><summary>Adaptation · {['Figé','Vivant','Évolutif'][mode]}</summary>
+ <details className="atelier-details"><summary>Affiner · sensibilité et réglages avancés</summary> <details className="atelier-details"><summary>Adaptation · {['Figé','Vivant','Évolutif'][mode]}</summary>
  <div className="pins">{['Figé','Vivant','Évolutif'].map((name,i)=><button key={name} disabled={busy} aria-pressed={mode===i} onClick={()=>{modeSet(i);try{localStorage.setItem('po-mode',String(i))}catch{}}}>{name}</button>)}</div>
  <p>{['Réglages fixes.','Adaptation entre tes phrases, sans mémoire durable.','Apprentissage local par O•°. Seules les statistiques et les réglages sont conservés.'][mode]}</p>
  {mode===2&&<button onClick={()=>{try{localStorage.removeItem(memoryKey)}catch{}modeSet(1);try{localStorage.setItem('po-mode','1')}catch{}}}>Effacer la mémoire de cet O•° et revenir à Vivant</button>}</details>
@@ -853,11 +852,11 @@ function App(){
 
  <details className="fine"><summary>Réglages avancés</summary><div className="tone-grid">{[...detailDials,...extra].map(dial)}</div></details>
  <div className="compare">{[true,false].map(original=><button key={String(original)} aria-pressed={comparing===original} disabled={busy} onClick={()=>setReference(original?variant:null)}>{original?'Son d’origine':'Version actuelle'}</button>)}</div>
- <button disabled={comparing||busy} onClick={resetTone}>{undoTone?'Annuler la réinitialisation':'Réinitialiser'}</button></div>
- <div hidden={labStep!==4}><h3>{displayName}•°</h3>   <div className="study-save"><input aria-label="Nom de ma version" maxLength={40} placeholder="Nom de ma version" value={studyName} onChange={e=>setStudyName(e.target.value)}/><button className="primary" disabled={comparing} onClick={saveStudy}>Conserver</button></div>
+ <button disabled={comparing||busy} onClick={resetTone}>{undoTone?'Annuler la réinitialisation':'Réinitialiser'}</button></details>
+ <div className="atelier-details"><h3>Enregistrer ton O•°</h3>   <div className="study-save"><input aria-label="Nom de ma version" maxLength={40} placeholder="Nom de ma version" value={studyName} onChange={e=>setStudyName(e.target.value)}/><button className="primary" disabled={comparing} onClick={saveStudy}>Enregistrer</button></div>
 <button disabled={comparing} onClick={()=>void share()}>Partager</button>
  {studies.length>0&&<details className="atelier-details"><summary>Horizons enregistrés</summary>{studies.map(s=><div key={s.id} className="study-row"><button disabled={busy} onClick={()=>recallStudy(s)}>{s.name}</button><button disabled={busy} aria-label={'Supprimer '+s.name} onClick={()=>confirm('Supprimer '+s.name+' ?')&&setStudies(prev=>prev.filter(x=>x.id!==s.id))}>×</button></div>)}</details>}</div>
- <div className="lab-actions"><button disabled={busy||labStep===0} onClick={()=>setLabStep(s=>Math.max(0,s-1))}>Précédent</button><button disabled={busy} onClick={()=>navigate('play')}>Essayer au piano</button>{labStep<4&&<button className="primary" disabled={busy} onClick={()=>setLabStep(s=>Math.min(4,s+1))}>Suivant</button>}</div>
+ <div className="lab-actions"><button disabled={busy} onClick={()=>navigate('play')}>Essayer au piano</button></div>
  {notice&&<p role="status">{notice}</p>}</section>}
  {(view==="edition")&&<WorkPanel key="work" goPlay={()=>navigate("play")} selected={selected} choose={id=>{select(id);invalidateMaster();setWorkMessage("");}} work={work} studies={studies} change={changeWork} undo={undo} canUndo={history.length>0} ready={ready} busy={busy} recording={recording} play={run} stop={cancelTransport} replace={replace} position={position} message={workMessage} hasMaster={masterReady} masterInfo={masterInfo} restoring={restoring} studio={masterReady&&master.current&&<Studio initialTouch={presenceOn} analysis={master.current.pcm?.analysis} hasFX={master.current.work.clips.some(c=>c.settings.some(x=>x.morph.audioFX))} mix={selectMix} hasAir={master.current.work.clips[0].settings.some(x=>!!x.morph.air)} separate={!!master.current.piano} key={master.current.work.clips[0].id+String(master.current.raw.pianoOnly)} id={master.current.work.clips[0].id} raw={master.current.raw} busy={busy} live={live} start={liveListen} stop={cancelTransport} ready={processedReady} clear={()=>{if(master.current)master.current.pcm=null;setProcessedReady(false);setWorkMessage('');}} render={prepareMaster} hear={()=>void listenMaster(false)} save={(f,original)=>void (f==='MP3'?exportMP3(original):f==='Vidéo'?exportVideo(original):exportMaster(original))}/>} encoding={encoding}/>}
  </div>{!demo&&tabs.some(v=>v===view)&&nav}</dialog>
