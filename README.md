@@ -10,7 +10,7 @@ Un piano numérique, un paysage sonore, trois espaces.
 
 Brancher un clavier ou piano numérique exposant une entrée MIDI à un navigateur compatible Web MIDI (USB, ou une interface MIDI reconnue par le système). Autoriser l'accès lors de la première connexion. Toutes les voies MIDI sont acceptées ; aucune sortie MIDI, commande Local Control, modification de programme ou configuration de boucle audio n'est envoyée. Le son physique du piano reste indépendant de l'application.
 
-Le moteur restitue les nuances des notes et la pédale via le piano de studio au moment du rendu, pas l'audio exact du piano physique. Les anciennes captures audio conservées restent utilisables. Il n'y a pas de retour micro : le micro ne sert qu'à capturer des paysages et la sortie web est suspendue pendant cette opération. La compatibilité dépend du navigateur et de l'interface : certains iPhone/iPad/navigateurs ne proposent pas Web MIDI ; un piano sans MIDI ne transmet pas les gestes. Les touches de préécoute à l'écran restent disponibles.
+Le moteur restitue les nuances des notes et la pédale via le piano de studio au moment du rendu, pas l'audio exact du piano physique. Les anciennes captures audio conservées restent utilisables. Il n'y a pas de retour micro : le micro ne sert qu'à capturer des paysages et la sortie web est suspendue pendant cette opération. La compatibilité dépend du navigateur et de l'interface : certains iPhone/iPad/navigateurs ne proposent pas Web MIDI ; un piano sans MIDI ne transmet pas les gestes.
 
 Les données sont stockées localement (IndexedDB et localStorage). Ne pas effacer les données du site si l'on souhaite conserver ses sons et prises.
 

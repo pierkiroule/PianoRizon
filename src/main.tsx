@@ -5,7 +5,7 @@ import {normalizeStudy,readPreset,type Study} from './collection'
 import {Take,cleanWork,emptyWork,type Clip,type Work} from './score'
 import {airNote,airRelease,airPedal,configureAir,isolatedCapture,padContext,pickSound,silence,startFileLoop,unlock} from './air'
 import {listSounds,type Sound} from './sounds'
-import {preparePiano,ResonantPiano,renderTake} from './instrument'
+import {ResonantPiano,renderTake} from './instrument'
 import {pianoEvent} from './performance'
 import {prepareBank,VIVARIUM} from './bank'
 import {archive} from './studio'
@@ -39,13 +39,13 @@ function App(){
  const [capture,setCapture]=useState(false),[readyAudio,setReadyAudio]=useState(false)
  const [devices,setDevices]=useState<MIDIInput[]>([]),[master,setMaster]=useState<{id:string;pcm:PCM}|null>(null)
  const [listening,setListening]=useState(false)
- const input=useRef<MIDIInput|null>(null),access=useRef<MIDIAccess|null>(null),engine=useRef<ResonantPiano|null>(null),demo=useRef<ResonantPiano|null>(null)
+ const input=useRef<MIDIInput|null>(null),access=useRef<MIDIAccess|null>(null),engine=useRef<ResonantPiano|null>(null)
  const state=useRef({horizon,mix,work,recording,busy,capture});state.current={horizon,mix,work,recording,busy,capture}
  const held=useRef(new Set<number>()),sustain=useRef(false),middle=useRef(0),gesture=useRef(0),take=useRef<Take|null>(null),armed=useRef(false),timeout=useRef(0)
  const controller=useRef<AbortController|null>(null),file=useRef<HTMLInputElement>(null),mic=useRef<MediaStream|null>(null)
  const soundRequest=useRef(0),switching=useRef(false),initialAudio=useRef<Promise<void>|null>(null)
  const pageRef=useRef(page);pageRef.current=page
- const action=useRef<(e:ReturnType<typeof pianoEvent>,virtual?:boolean)=>void>(()=>{})
+ const action=useRef<(e:ReturnType<typeof pianoEvent>)=>void>(()=>{})
  const clip=work.clips.find(c=>c.id===selected)??work.clips.at(-1)
  function tell(s:string){setStatus(s)}
  function soundProfile(m=state.current.horizon,x=state.current.mix):Morph{return {...m,airLevel:(m.airLevel??.35)*x,autoAir:m.autoAir??true,midiOff:false,audioFX:false,resonance:undefined}}
@@ -90,8 +90,8 @@ function App(){
   try{write('morphopiano-work-v1',next)}catch{tell('Stockage plein. Exporte cette prise avant de fermer.')}
   setWork(next);state.current.work=next;select(c.id);setMaster(null);silence();setPage('Studio')
  }
- function resetKeys(){stopGesture();for(const n of held.current){take.current?.off(n,performance.now());airRelease(n)}held.current.clear();sustain.current=false;take.current?.pedal(false,performance.now());airPedal(false);engine.current?.reset();demo.current?.reset()}
- action.current=(e,virtual=false)=>{
+ function resetKeys(){stopGesture();for(const n of held.current){take.current?.off(n,performance.now());airRelease(n)}held.current.clear();sustain.current=false;take.current?.pedal(false,performance.now());airPedal(false);engine.current?.reset()}
+ action.current=(e)=>{
   if(!e||state.current.busy||state.current.capture||document.hidden||pageRef.current==='Studio')return
   const c=padContext(),t=c?.currentTime??0,now=performance.now(),p=soundProfile(),x=state.current.mix
   if(e.kind==='reset'){resetKeys();return}
@@ -100,14 +100,14 @@ function App(){
    else if(!e.on)stopGesture()
    return
   }
-  if(e.kind==='sustain'){sustain.current=e.on;take.current?.pedal(e.on,now);airPedal(e.on);engine.current?.sustain(e.on,t);demo.current?.sustain(e.on,t);return}
+  if(e.kind==='sustain'){sustain.current=e.on;take.current?.pedal(e.on,now);airPedal(e.on);engine.current?.sustain(e.on,t);return}
   if(e.kind==='on'){
    if(armed.current&&!take.current){armed.current=false;take.current=new Take(p,x,now,180000);if(sustain.current)take.current.pedal(true,now);timeout.current=window.setTimeout(finish,180000);tell('Enregistrement en cours')}
    take.current?.on(e.n,e.v,now);held.current.add(e.n);setActivity(e.v/127)
-   if(virtual)demo.current?.on(e.n,e.v,t,p,x);else engine.current?.on(e.n,e.v,t,p,x)
+   engine.current?.on(e.n,e.v,t,p,x)
    airNote(e.n,e.v)
   }else if(e.kind==='off'){
-   held.current.delete(e.n);take.current?.off(e.n,now);airRelease(e.n);engine.current?.off(e.n,t);demo.current?.off(e.n,t)
+   held.current.delete(e.n);take.current?.off(e.n,now);airRelease(e.n);engine.current?.off(e.n,t)
    if(!held.current.size)setActivity(0)
   }
  }
@@ -129,7 +129,7 @@ function App(){
   setConnecting(true);tell('')
   try{
    await activate()
-   if(!navigator.requestMIDIAccess)throw Error('Ce navigateur ne permet pas la connexion au piano. Tu peux essayer l’instrument à l’écran.')
+   if(!navigator.requestMIDIAccess)throw Error('Ce navigateur ne permet pas la connexion au piano. Utilise un navigateur compatible Web MIDI.')
    const a=access.current??await navigator.requestMIDIAccess({sysex:false});access.current=a
    a.onstatechange=()=>refresh(a);refresh(a)
    const ports=[...a.inputs.values()].filter(p=>p.state==='connected')
@@ -138,15 +138,10 @@ function App(){
    else tell('Choisis ton piano.')
   }catch(e){tell(err(e))}finally{setConnecting(false)}
  }
- async function tryKey(n:number,v=84){
-  if(state.current.busy||state.current.capture||connection)return
-  try{await activate();if(!demo.current){const zones=await preparePiano(padContext()!);demo.current=new ResonantPiano(padContext()!,zones,true)}
-   action.current({kind:'on',n,v},true);window.setTimeout(()=>action.current({kind:'off',n,v:0},true),450)
-  }catch(e){tell(err(e))}
- }
  async function record(){
   if(recording){finish();return}
   if(busy||capture)return
+  if(!input.current){tell('Connecte ton piano pour enregistrer.');return}
   if(work.clips.length>=60||work.clips.reduce((a,c)=>a+c.duration,0)>420000){tell('Mémoire des prises presque pleine. Supprime une ancienne prise après export.');return}
   try{await activate();resetKeys();silence();configureAir(soundProfile());armed.current=true;setRecording(true);tell('Joue ta première note.')}
   catch(e){tell(err(e))}
@@ -220,7 +215,7 @@ function App(){
   }).catch(()=>{})
   return()=>{active=false}
  },[])
- useEffect(()=>{listSounds().then(setSounds).catch(()=>{});return()=>{mic.current?.getTracks().forEach(t=>t.stop());controller.current?.abort();clearTimeout(timeout.current);stopGesture();input.current?.close();if(access.current)access.current.onstatechange=null;engine.current?.dispose();demo.current?.dispose();silence()}},[])
+ useEffect(()=>{listSounds().then(setSounds).catch(()=>{});return()=>{mic.current?.getTracks().forEach(t=>t.stop());controller.current?.abort();clearTimeout(timeout.current);stopGesture();input.current?.close();if(access.current)access.current.onstatechange=null;engine.current?.dispose();silence()}},[])
  useEffect(()=>{try{write('po-instrument',{id:horizon.id,custom:horizon,mix,air:horizon.air,airLevel:horizon.airLevel,soundId:horizon.soundId})}catch{}},[horizon,mix])
  useEffect(()=>{const hidden=()=>{if(document.hidden){resetKeys();if(take.current)finish();silence()}else if(initialAudio.current&&!state.current.busy)updateSound(state.current.horizon)};document.addEventListener('visibilitychange',hidden);return()=>document.removeEventListener('visibilitychange',hidden)},[])
  const blocked=busy||capture
@@ -237,8 +232,7 @@ function App(){
    <div className="sunset" style={{'--energy':activity} as React.CSSProperties}><div className="orb"/><div className="horizon-line"/><div className="particles"/></div>
    <div className="chooser"><button aria-label="Horizon précédent" disabled={blocked||recording} onClick={()=>step(-1)}>‹</button><div><select aria-label="Horizon" value={options.some(o=>o.key===chosen)?chosen:''} disabled={blocked||recording} onChange={e=>{const o=options.find(x=>x.key===e.target.value);if(o)void choose(o.m,o.mix)}}>{!options.some(o=>o.key===chosen)&&<option value="">{horizon.name}</option>}{options.map(o=><option key={o.key} value={o.key}>{o.label}</option>)}</select><p>{landscape&&horizon.air===4?landscape.name.replace(/\.[^.]+$/,''):horizon.description}</p></div><button aria-label="Horizon suivant" disabled={blocked||recording} onClick={()=>step(1)}>›</button></div>
    <label className="presence"><span>Présence de l’horizon</span><input type="range" min="0" max="1" step=".01" value={mix} disabled={blocked} onChange={e=>presence(+e.target.value)}/><small><span>Piano</span><span>Immersion</span></small></label>
-   {!connection&&<div className="keys" aria-label="Essayer le piano">{[60,62,64,65,67,69,71,72].map(n=><button key={n} aria-label={'Jouer la note '+n} disabled={blocked} onClick={()=>void tryKey(n)}/>)}</div>}
-   <button className={recording?'record active':'record'} disabled={blocked} onClick={()=>void record()}><i/>{recording?'Terminer':'Enregistrer'}</button>
+   <button className={recording?'record active':'record'} disabled={blocked||(!connection&&!recording)} onClick={()=>void record()}><i/>{recording?'Terminer':'Enregistrer'}</button>
    <button className="subtle" disabled={blocked} onClick={()=>setExpert(!expert)}>{expert?'Fermer les réglages':'Personnaliser'}</button>
    {expert&&<div className="expert"><label>Chaleur<input type="range" min="0" max="127" value={127-horizon.brightness} onChange={e=>apply({...horizon,brightness:127-+e.target.value})}/></label><label>Résonance<input type="range" min="0" max="127" value={horizon.reverb} onChange={e=>apply({...horizon,reverb:+e.target.value})}/></label><label>Volume du paysage<input type="range" min="0" max="1" step=".01" value={horizon.airLevel??.35} onChange={e=>apply({...horizon,airLevel:+e.target.value})}/></label><button onClick={keep}>Conserver cet horizon</button></div>}
   </section>}
