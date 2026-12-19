@@ -538,9 +538,9 @@ function App(){
  const pinned=pinList.filter(x=>layout.pins.includes(x.id));
  function modify(){setChem(true);navigate('lab')}
  const soundName=(id:string)=>sounds.find(x=>x.id===id)?.name.replace(/\.(wav|mp3)$/i,'')??'Mes sons';
- const tabs=['play','lab','library','edition'] as const;
+ const tabs=['play','lab','edition'] as const;
  const nav=<nav className="dock" aria-label="Espaces" style={{'--page':Math.max(0,tabs.findIndex(v=>v===view))} as React.CSSProperties}>{tabs.map((v,i)=><button key={v} disabled={busy} aria-current={view===v?'page':undefined} onClick={()=>{if(v==='lab')setChem(false);navigate(v)}}>
- <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="16" cy="12" r="9"/><path d={['M1 12H31','M16 3V21M7 12H25M11 5L21 19','M11 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0M26 3h4','M1 12H10L13 7L16 17L19 5L22 12H31'][i]}/></svg>{['Piano','Labo','Mes O•°','Studio'][i]}</button>)}</nav>;
+ <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="16" cy="12" r="9"/><path d={['M1 12H31','M16 3V21M7 12H25M11 5L21 19','M1 12H10L13 7L16 17L19 5L22 12H31'][i]}/></svg>{['Jouer','Labo','Studio'][i]}</button>)}</nav>;
  const widgets:Record<Tool,React.ReactNode>={
  mix: <div className="morph-mix"><div className="mix-label"><span>Piano</span><b>{Math.round(mix*100)} %</b><span>Orizon</span></div><input aria-label="Intensité de l’Orizon" type="range" min="0" max="1" step=".01" value={mix} onChange={e=>manual(Number(e.target.value))}/><div className="mix-actions"><button onClick={()=>manual(0)}>Piano seul</button><button onClick={toggleOsc} aria-pressed={oscillate} className={oscillate?'selected':''}>{oscillate?'Figer':'Va-et-vient'}</button><button onClick={()=>manual(1)}>Orizon seul</button></div></div>,
  record: <div className="record-panel"><strong>{recording?'Prise MIDI · 3 min max':'Mon impro'}</strong><button className="primary" disabled={busy} onClick={()=>ready?record():navigate("usb")}>{recording?(take.current?'■ Terminer':'Annuler'):'● Enregistrer'}</button></div>,
@@ -583,7 +583,8 @@ function App(){
  {!demo&&<div style={{width:'min(84%,360px)',margin:'5px auto',textAlign:'center'}}>
  <input aria-label="Sensibilité" style={{width:'100%',accentColor:'var(--edition,#ffcda6)'}} type="range" min="0" max="1" step=".01" disabled={busy} value={mix} onChange={e=>manual(+e.target.value)}/>
  <small>Sensibilité · {Math.round(mix*100)} %</small></div>}
- {!demo&&<details style={{textAlign:'center',position:'relative',zIndex:4,fontSize:13}}><summary style={{cursor:'pointer',padding:7}}>Réglages avancés</summary>
+ {!demo&&<details style={{textAlign:'center',position:'relative',zIndex:4,fontSize:13}}><summary style={{cursor:'pointer',padding:7}}>Expert · {displayName}•°</summary>
+ <button disabled={busy} onClick={modify}>Personnaliser cet O•°</button>
  <label><input type="checkbox" checked={presenceOn} onChange={e=>{armTouch();setPresenceOn(e.target.checked)}}/> Présence · bois et froissements</label>
  <div style={{display:"flex",flexWrap:"wrap",justifyContent:"center"}} className="fx-switches">
  <button disabled={busy} aria-pressed={midiFX} onClick={toggleMidi}>MIDI FX</button>
@@ -736,6 +737,7 @@ function App(){
  {studies.length>0&&<details open className="atelier-details"><summary>Mes créations <span>{studies.length}</span></summary><div className="editor">{studies.map(s=><div key={s.id} className="study-row"><button disabled={busy} onClick={()=>recallStudy(s)}>{s.name}</button><button aria-label={"Supprimer "+s.name} onClick={()=>confirm("Supprimer "+s.name+" ?")&&setStudies(prev=>prev.filter(x=>x.id!==s.id))}>×</button></div>)}</div></details>}
  <h3>Épingler sur Mon Piano</h3><div className="pins">{pinList.map(x=><button key={x.id} aria-pressed={layout.pins.includes(x.id)} onClick={()=>setLayout({...layout,pins:toggle(layout.pins,x.id),show:[...new Set([...layout.show,'pins' as Tool])]})}>{x.name}</button>)}</div></>}
  <div hidden={view!=='lab'}>
+ {view==='lab'&&<section className="collection-intro"><span>FABRIQUE D’ORIZONS</span><h3>Faire naître un univers</h3><p>Choisis un piano, ajoute une matière sonore et joue. Affine ensuite ton O•° dans les réglages experts.</p><div className="pins"><button disabled={busy} onClick={()=>navigate('library')}>Choisir un piano / O•°</button><button disabled={busy} onClick={()=>navigate('sky')}>Importer un paysage sonore</button><button disabled={busy} onClick={()=>navigate('play')}>Essayer au piano</button></div></section>}
  {view==='lab'&&<Vivarium active={air===VIVARIUM} mask={air===VIVARIUM?habitat:0} level={airLevel} busy={busy||recording||readingSound}
  change={(mask,level)=>{
   cancelQueue()
@@ -760,12 +762,12 @@ function App(){
   setStudies(prev=>[{id:crypto.randomUUID(),name:m.name.slice(0,40),morph:m,mix:.8},...prev]);
   return true;
  }}/>
- <details className="atelier-details"><summary>Réglages et fusion</summary>
+ <details className="atelier-details"><summary>Expert · personnaliser et fusionner</summary>
  <details className="atelier-details"><summary>Réso•° · {['Figé','Vivant','Évolutif'][mode]}</summary>
  <div className="pins">{['Figé','Vivant','Évolutif'].map((name,i)=><button key={name} disabled={busy} aria-pressed={mode===i} onClick={()=>{modeSet(i);try{localStorage.setItem('po-mode',String(i))}catch{}}}>{name}</button>)}</div>
  <p>{['Réglages fixes.','Adaptation entre tes phrases, sans mémoire durable.','Apprentissage local par O•°. Seules les statistiques et les réglages sont conservés.'][mode]}</p>
  {mode===2&&<button onClick={()=>{try{localStorage.removeItem(memoryKey)}catch{}modeSet(1);try{localStorage.setItem('po-mode','1')}catch{}}}>Effacer la mémoire de cet O•° et revenir à Vivant</button>}</details>
- <div className="lab-mode"><button aria-pressed={!chem} onClick={()=>setChem(false)}>Alchimiste</button><button aria-pressed={chem} onClick={()=>setChem(true)}>Chimiste</button></div>
+ <div className="lab-mode"><button aria-pressed={!chem} onClick={()=>setChem(false)}>Fusion</button><button aria-pressed={chem} onClick={()=>setChem(true)}>Réglages experts</button></div>
  <div hidden={chem}><Fusion key={world} world={world} studies={studies.filter(s=>MORPHS.slice(world,world+12).some(m=>m.id===s.morph.id))} preview={preview}/></div>
  <div hidden={!chem} className="atelier-details tone">
  <h3>{displayName}•°</h3>
