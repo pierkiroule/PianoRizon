@@ -704,7 +704,7 @@ function App(){
   const ok=await selectSound('',file);
   if(ok){setAirLevel(.72);setWorkMessage('');navigate('play')}
   return ok;
- }}/>}</details>
+ }}/>}
  {view==='sky'&&!chopping&&<div className="sky">
  <div className="work-actions"><button className="primary" disabled={busy||recording||readingSound||waiting} onClick={()=>void openLoop()}>◎ Looper•°</button>
  <button disabled={readingSound} onClick={()=>filePicker.current?.click()}>＋ WAV ou MP3</button><button disabled={busy||recording||readingSound} onClick={()=>void captureLandscape()}>● Capturer un paysage · 10 s</button></div>
