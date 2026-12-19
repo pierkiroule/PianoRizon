@@ -105,7 +105,7 @@ function App(){
    if(m!==midi.current||!native.current)return;
    if(held.current.size||sustainDown.current||pedalDown.current||transport.current)throw Error('Relâche les touches et les pédales avant de changer de mode.');
    const next=!direct.current;
-   if(!m.send(localControlMessage(next)))throw Error('Commande MIDI indisponible.');
+   // Synth is additive: leave the current piano routing unchanged.
    native.current.panic();Synth.send('reset');direct.current=next;setSynth(next);
    if(next&&!state.current.mix)manual(.65)
   }catch(e){setSynthError(String(e))}
@@ -269,7 +269,7 @@ function App(){
  function signal(n:number,v:number){const p=pulse.current;p.energy+=(1-p.energy)*(.12+.37*Math.pow(v/127,.8));p.pitch=p.pitch*.76+(n-21)/87*.24;p.density+=(1-p.density)*.14;dance.current?.note(n,v);}
  function noteOn(n:number,v:number){const now=performance.now();if(armed.current&&!transport.current&&!take.current){armed.current=false;beginTake(now);}if(take.current)bars.current=[...bars.current.slice(-23),v];take.current?.on(n,v,now);held.current.add(n);
  if(state.current.profile.id.startsWith('cosmos'))window.dispatchEvent(new CustomEvent('cosmos-key',{detail:{n,v}}));
- signal(n,v);try{native.current?.on(n,v,direct.current&&!transport.current);if(direct.current&&!transport.current)Synth.send('on',{n,v});material(n,v);airNote(n,v);}catch{setMessage('Effet sonore indisponible · MIDI conservé.');}}
+ signal(n,v);try{native.current?.on(n,v,false);if(direct.current&&!transport.current)Synth.send('on',{n,v});material(n,v);airNote(n,v);}catch{setMessage('Effet sonore indisponible · MIDI conservé.');}}
  function noteOff(n:number){airRelease(n);material(n,0,true);take.current?.off(n,performance.now());held.current.delete(n);native.current?.off(n);if(direct.current&&!transport.current)Synth.send('off',{n});}
  function sustain(on:boolean){airPedal(on);touchLayer.current?.ear.pedal(on);sustainDown.current=on;take.current?.pedal(on,performance.now());native.current?.sustain(on);dance.current?.sustain(on);if(direct.current&&!transport.current)Synth.send('pedal',{on});}
  function resetNative(){touchLayer.current?.reset();direct.current=false;setSynth(false);Synth.send('reset');requestAudio(false);cancelQueue();loop.current?.stop();listener.current?.clear();silence();armed.current=false;setRecording(false);pedalGesture.current=null;if(take.current)finishTake();transport.current?.abort();pedalDown.current=false;sustainDown.current=false;held.current.clear();pulse.current=calm();dance.current?.resetNotes();native.current?.panic();native.current=null;midiSeenRef.current=false;setMidiSeen(false);setConnectedName('');setReady(false);setOscillate(false);}
@@ -372,7 +372,7 @@ function App(){
  }
  async function bind(m:PianoMidi,inId:string,outId:string){if(connecting.current||transport.current||m!==midi.current)return;connecting.current=true;setLoading(true);const g=generation.current;try{
   await m.bind(inId,outId,3);if(g!==generation.current||m!==midi.current)return;
-  if(direct.current&&!m.send(localControlMessage(true)))throw Error('Contrôle local indisponible');
+  
   restartGuide();
   const n=new NativeMorph(m,(n,v)=>{
     dance.current?.response(n,v);
@@ -616,16 +616,16 @@ function App(){
  <button disabled={busy} onClick={modify}>Personnaliser cet O•°</button>
  <label><input type="checkbox" checked={presenceOn} onChange={e=>{armTouch();setPresenceOn(e.target.checked)}}/> Présence · bois et froissements</label>
  <div style={{display:"flex",flexWrap:"wrap",justifyContent:"center"}} className="fx-switches">
- <button disabled={busy} aria-pressed={midiFX} onClick={toggleMidi}>MIDI FX</button>
- <button type="button" disabled={busy||!ready} aria-pressed={audioFX&&audioLive} onClick={()=>{setImmersive(false);requestAudio(true)}}>{audioPending?'ANNULER':'AUDIO FX'}</button>
- <button disabled={busy||!ready||startingSynth} aria-pressed={synth} onClick={toggleSynth}>{startingSynth?'…':'SYNTH'}</button>
+ <button disabled={busy} aria-pressed={midiFX} onClick={toggleMidi}>MIDI</button>
+ <button type="button" disabled={busy||!ready} aria-pressed={audioFX&&audioLive} onClick={()=>{setImmersive(false);requestAudio(true)}}>{audioPending?'Connexion…':'Audio'}</button>
+ <button disabled={busy||!ready||startingSynth} aria-pressed={synth} onClick={toggleSynth}>{startingSynth?'…':'Synth'}</button>
  </div>
  {synthError&&<p role="alert">{synthError}</p>}
  {synth&&!demo&&<div style={{textAlign:'center',margin:'8px auto',fontSize:13}}>
  <label>Résonance · <select aria-label="Résonance synthétique" style={{background:'#271d2b',color:'#ffdfc5',border:'1px solid #ffc99b55',borderRadius:18,padding:'8px 14px'}} value={patch} disabled={busy} onChange={e=>setPatch(Number(e.target.value))}>
  <option value={-1}>Auto · {Synth.names[autoPatch]}</option>
  {Synth.names.map((name:string,i:number)=><option key={i} value={i}>{name}</option>)}</select></label>
- <div style={{marginTop:6,opacity:.8}}>Attaque locale · Morphose dose la résonance</div></div>}
+ <div style={{marginTop:6,opacity:.8}}>Halo harmonique · le piano reste la source principale</div></div>}
  </details>}
  <p className="sound-story">{visibleProfile.description}</p>
  {air===4&&awake&&<div className="now-loop">
@@ -769,7 +769,7 @@ function App(){
  <div className="pins">{['Timbre','Résonance','Atmosphère','Sensibilité','Signature'].map((name,i)=><button key={name} disabled={busy} aria-pressed={labStep===i} onClick={()=>setLabStep(i)}>{i+1} · {name}</button>)}</div>
  <div hidden={labStep!==0}><label>Base sonore<select disabled={busy} value={index} onChange={e=>{const i=Number(e.target.value);if(chooseBase(i))setCustom({...MORPHS[i]})}}>{MORPHS.map((m,i)=><option key={m.id} value={i}>{m.name}</option>)}</select></label>
  <div className="tone-grid">{[...detailDials,...extra].filter(d=>['brightness','octave','strings'].includes(d[0])).map(dial)}</div></div>
- <div hidden={labStep!==1}><div className="tone-grid">{[...detailDials,...extra].filter(d=>['reverb','chorus','echo','delay'].includes(d[0])).map(dial)}</div></div>
+ <div hidden={labStep!==1}><div className="fx-switches" style={{display:'flex',flexWrap:'wrap',justifyContent:'center'}}><button disabled={busy||!ready} aria-pressed={midiFX} onClick={toggleMidi}>MIDI</button><button disabled={busy||!ready||audioPending} aria-pressed={audioFX&&audioLive} onClick={()=>requestAudio(true)}>Audio</button><button disabled={busy||!ready||startingSynth} aria-pressed={synth} onClick={toggleSynth}>Synth</button></div><p role="status">{!ready?'Connecte ton piano pour activer les moteurs.':audioLive?'Audio USB actif ou disponible.':'Audio non connecté · MIDI et Synth restent accessibles.'}</p>{synthError&&<p role="alert">{synthError}</p>}<div className="tone-grid">{[...detailDials,...extra].filter(d=>['reverb','chorus','echo','delay'].includes(d[0])).map(dial)}</div></div>
  <div hidden={labStep!==2}><div className="pins">{widgets.air}<button disabled={busy} onClick={()=>navigate('sky')}>Paysage sonore</button></div> <details className="atelier-details"><summary>Bibliothèque de matières</summary>{view==='lab'&&<Vivarium active={air===VIVARIUM} mask={air===VIVARIUM?habitat:0} level={airLevel} busy={busy||recording||readingSound}
  change={(mask,level)=>{
   cancelQueue()
