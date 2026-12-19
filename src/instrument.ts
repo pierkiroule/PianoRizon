@@ -64,7 +64,7 @@ export class ResonantPiano {
     if(amount<.015)return
     const gap=t-this.last;this.last=t;this.density=this.density*Math.exp(-gap/.6)+1
     for(const reply of responsePlan(m.horizonKind,n,v,gap,this.density,m.reverb,m.octave)){
-      const osc=this.c.createOscillator(),g=this.c.createGain(),pan=this.c.createStereoPanner()
+      const osc=this.c.createOscillator(),g=this.c.createGain(),pan=this.c.createStereoPanner(),near=this.c.createGain()
       const start=t+reply.delay,len=Math.max(reply.length,reply.attack+.12)
       const target=octaveNote(n,reply.offset)
       osc.type=reply.type;osc.frequency.value=440*2**((target-69)/12)
@@ -72,10 +72,10 @@ export class ResonantPiano {
       g.gain.setValueAtTime(0,start)
       g.gain.linearRampToValueAtTime(Math.max(.00002,reply.gain*amount*(v/127)**.8),start+reply.attack)
       g.gain.exponentialRampToValueAtTime(.00001,start+len)
-      osc.connect(g).connect(pan).connect(this.room)
+      osc.connect(g).connect(pan).connect(this.room);near.gain.value=.28;pan.connect(near).connect(this.output)
       const voice={osc,gain:g,started:start};this.responses.add(voice)
       osc.start(start);osc.stop(start+len+.03)
-      osc.onended=()=>{this.responses.delete(voice);osc.disconnect();g.disconnect();pan.disconnect()}
+      osc.onended=()=>{this.responses.delete(voice);osc.disconnect();g.disconnect();pan.disconnect();near.disconnect()}
     }
   }
   off(n:number,t:number,force=false){const voice=this.voices.get(n);if(!voice)return;voice.held=false;this.voices.delete(n);if(this.pedal&&!force)this.sustained.add(voice);else voice.release(t)}

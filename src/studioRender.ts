@@ -42,7 +42,7 @@ export async function studioVariant(source:StudioSource,clip:Clip,mode:StudioMod
  const image=inspectAudio(raw.channels).image
  const width=image==='Phase à vérifier'?77:mode==='Immersif'?112:100
  const settings={...MASTER_PRESETS.Naturel,warmth:mode==='Immersif'?.7:0,air:mode==='Immersif'?1.25:0,
-  width,space:mode==='Immersif'?9:mono?4:0,dynamics:mode==='Immersif'?28:12,level:-20,spatial:mono}
+  width,space:mode==='Immersif'?9:mono?4:0,dynamics:mode==='Immersif'?28:12,level:-20,spatial:mono||mode==='Immersif'}
  let pcm=await renderMaster(raw,settings,signal,events)
  // The worker performs the K-weighted gated loudness measurement, 4x true-peak
  // reconstruction, linked gain normalization and mono compatibility check.

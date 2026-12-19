@@ -16,8 +16,8 @@ export function balanceStems(piano:PCM,resonance:PCM,air:PCM,mode:StudioMode):PC
  const l=new Float32Array(frames),r=new Float32Array(frames)
  const base=rms(piano),rh=rms(resonance),at=rms(air)
  if(!base)throw Error('Le piano est silencieux.')
- const ambientGain=mode==='Naturel'||!at?0:Math.min(1.7,base*db(mode==='Immersif'?-12:-16)/at)
- const resonanceGain=mode==='Naturel'||!rh?0:Math.min(1.35,base*db(mode==='Immersif'?-16:-20)/rh)
+ const ambientGain=mode==='Naturel'||!at?0:Math.min(5.5,base*db(mode==='Immersif'?-9:-13)/at)
+ const resonanceGain=mode==='Naturel'||!rh?0:Math.min(3.2,base*db(mode==='Immersif'?-13:-17)/rh)
  const step=Math.max(1,Math.round(rate*.025))
  let duck=1,peak=0
  const [pl,pr=pl]=piano.channels,[al,ar=al]=air.channels,[rl,rr=rl]=resonance.channels
