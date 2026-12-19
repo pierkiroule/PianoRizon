@@ -476,7 +476,7 @@ function App(){
  function replace(id:string){replaceId.current=id;setReplaceLabel(workRef.current.clips.find(c=>c.id===id)?.name??'Clip');setView('play');setWorkMessage('Joue pour réenregistrer cette trace, puis conserve-la. L’ancienne version reste dans Annuler.');}
  function panicSound(){touchLayer.current?.reset();Synth.send('reset');silence();native.current?.panic();held.current.clear();sustainDown.current=false;dance.current?.resetNotes();pulse.current=calm();}
  function applyEvent(e:Event){if(e.kind==='setting'){const i=Math.max(0,MORPHS.findIndex(m=>m.id===e.morph.id));const v={morph:e.morph,mix:e.mix,index:i};playArtRef.current=v;setPlayArt(v);native.current?.configure(e.morph,e.mix);}else if(e.kind==='on')noteOn(e.n,e.v);else if(e.kind==='off')noteOff(e.n);else if(e.kind==='pedal')sustain(e.on);else if(e.kind==='boundary'){sustain(false);for(const n of held.current)noteOff(n);}}
- async function run(clips:Clip[],device?:string,allowMono=false){if(!clips.length||transport.current||take.current||!native.current)return;const controller=new AbortController();transport.current=controller;setBusy(true);setPosition(0);setOscillate(false);pedalDown.current=false;pedalGesture.current=null;panicSound();setWorkMessage(device?'Capture USB en préparation…':'Lecture MIDI…');try{
+ async function run(clips:Clip[],device?:string,allowMono=false,signature=false){if(!clips.length||transport.current||take.current||!native.current)return;const controller=new AbortController();transport.current=controller;setBusy(true);setPosition(0);setOscillate(false);pedalDown.current=false;pedalGesture.current=null;panicSound();setWorkMessage(device?'Capture USB en préparation…':'Lecture MIDI…');try{
  let lastProgress=-150;const progress=(ms:number)=>{if(ms-lastProgress>=150){lastProgress=ms;setPosition(ms);}};const events=sequence(clips);if(!device&&events.some(e=>e.kind==="setting"&&(e.morph.air===4||e.morph.air===VIVARIUM)))await prepareFiles(events,soundId);
  
  const replay=()=>playEvents(events,e=>{
@@ -504,6 +504,32 @@ function App(){
      if(pcm.peak<.85){
       // Only reduce gain from real performances: quiet playing must never trigger gain inflation.
       if(pcm.peak>.78){const next=Math.max(.35,Math.min(level,level*.68/pcm.peak));try{localStorage.setItem('po-capture-level:'+connectedName,String(next))}catch{}}
+      if(signature){
+       const left=pcm.channels[0].slice(),right=(pcm.channels[1]??pcm.channels[0]).slice();
+       const groups=[{name:'Graves',test:(n:number)=>n<55,pan:-.22},{name:'Médiums',test:(n:number)=>n>=55&&n<72,pan:.04},{name:'Aigus',test:(n:number)=>n>=72,pan:.22}];
+       let count=0;
+       for(const group of groups){
+        if(!events.some(e=>e.kind==='on'&&group.test(e.n)))continue;
+        controller.signal.throwIfAborted();panicSound();engine.setCaptureLevel(level);
+        setWorkMessage('Signature HD · '+group.name);lastProgress=-150;setPosition(0);
+        await delay(600,controller.signal);
+        const subset=events.filter(e=>(e.kind!=='on'&&e.kind!=='off')||group.test(e.n));
+        const stem=await captureEdition(device,()=>playEvents(subset,e=>applyEvent(e),controller.signal,progress),controller.signal,3500,true);
+        if(stem.rate!==pcm.rate||stem.peak>=.85||stem.peak<.0001)continue;
+        const a=stem.channels[0],b=stem.channels[1]??a;
+        // Add only a bounded side component; the full performance remains the mono reference.
+        const frames=Math.min(pcm.frames,stem.frames);
+        let energy=0,refEnergy=0;
+        for(let i=0;i<frames;i+=4){const x=(a[i]+b[i])*.5;energy+=x*x;refEnergy+=((left[i]+right[i])*.5)**2;}
+        const gain=group.pan*Math.min(1,Math.sqrt(refEnergy/Math.max(1e-12,energy)));
+        for(let i=0;i<frames;i++){const x=(a[i]+b[i])*.5*gain;left[i]+=x;right[i]-=x;}
+        count++;
+       }
+       if(count){let peak=0;for(let i=0;i<left.length;i++)peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]));
+        const gain=Math.min(1,.85/Math.max(.0001,peak));for(let i=0;i<left.length;i++){left[i]*=gain;right[i]*=gain;}
+        return {...pcm,channels:[left,right],peak:peak*gain};
+       }
+      }
       return pcm;
      }
      try{localStorage.setItem('po-capture-level:'+connectedName,String(Math.max(.35,level*.65)))}catch{}
