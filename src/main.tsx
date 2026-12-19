@@ -53,7 +53,7 @@ const initialPreset=readPreset(location.hash);
 function loadStudies():Study[]{try{const a=JSON.parse(localStorage.getItem('morphopiano-studies-v1')||'[]');return Array.isArray(a)?a.map(normalizeStudy).filter((x):x is Study=>x!==null).slice(0,40):[];}catch{return [];}}
 function loadWork():Work{try{return cleanWork(JSON.parse(localStorage.getItem('morphopiano-work-v1')||'null'))??emptyWork();}catch{return emptyWork();}}
 type View='play'|'lab'|'edition'|'library'|'usb'|'layout'|'sky'|'pedal'|'loop';
-const titles={loop:'Looper•°',play:'Mon Piano•°',lab:'Mon Labo•°',library:'Mes O•°',edition:'Mon Studio•°',usb:'Matériel et connexion',layout:'Personnaliser',sky:'Ambiance',pedal:'Pédale centrale'};
+const titles={loop:'Looper•°',play:'Piano',lab:'Labo',library:'O•°',edition:'Studio',usb:'Matériel et connexion',layout:'Personnaliser',sky:'Ambiance',pedal:'Pédale centrale'};
 function readLocal(key:string){try{return JSON.parse(localStorage.getItem('po-'+key)??'null')}catch{return null}}
 const last=readLocal('instrument');
 function App(){
@@ -421,7 +421,7 @@ function App(){
  function undo(){if(!history.length)return;const previous=history[history.length-1];setHistory(h=>h.slice(0,-1));workRef.current=previous;setWork(previous);invalidateMaster();}
  useEffect(()=>{try{localStorage.setItem('morphopiano-work-v1',JSON.stringify(work));}catch{setWorkMessage('Stockage local saturé : sauvegarde le fichier .morpho.json.');}},[work]);
  function finishTake(){armed.current=false;setRecording(false);const t=take.current;if(!t)return;take.current=null;window.clearTimeout(takeTimer.current);setRecording(false);const current=workRef.current,id=replaceId.current,old=current.clips.find(c=>c.id===id);replaceId.current=null;setReplaceLabel('');const c=t.finish(performance.now(),'Impro '+new Date().toLocaleString('fr-FR'));if(!c){setWorkMessage('Aucune note enregistrée.');return;}const clips=old?current.clips.map(x=>x.id===old.id?{...c,id:old.id}:x):[...current.clips,c];changeWork({...current,clips});select(old?.id??c.id);setWorkMessage('Prise MIDI enregistrée.');}
- function beginTake(now:number){if(take.current||transport.current)return;const w=workRef.current,old=w.clips.find(c=>c.id===replaceId.current),room=Math.min(180000,LIMIT_MS-workDuration(w)+(old?.duration??0));if(room<1000||(!old&&w.clips.length>=60)){armed.current=false;setRecording(false);setWorkMessage('Mémoire pleine. Libère une prise dans Mon Studio.');return;}started.current=now;bars.current=[];take.current=new Take(state.current.profile,state.current.mix,now,room);if(sustainDown.current)take.current.pedal(true,now);setRecording(true);setWorkMessage('Enregistrement en cours…');takeTimer.current=window.setTimeout(finishTake,room);}
+ function beginTake(now:number){if(take.current||transport.current)return;const w=workRef.current,old=w.clips.find(c=>c.id===replaceId.current),room=Math.min(180000,LIMIT_MS-workDuration(w)+(old?.duration??0));if(room<1000||(!old&&w.clips.length>=60)){armed.current=false;setRecording(false);setWorkMessage('Mémoire pleine. Libère une prise dans Studio.');return;}started.current=now;bars.current=[];take.current=new Take(state.current.profile,state.current.mix,now,room);if(sustainDown.current)take.current.pedal(true,now);setRecording(true);setWorkMessage('Enregistrement en cours…');takeTimer.current=window.setTimeout(finishTake,room);}
  function discardTake(){armed.current=false;take.current=null;window.clearTimeout(takeTimer.current);setRecording(false);replaceId.current=null;setReplaceLabel('');setWorkMessage('Trace effacée. Tu peux reprendre le jeu.');}
  function record(){if(recording){const saved=!!take.current;finishTake();if(saved){setImmersive(false);setView('edition')}else setWorkMessage('');}else{started.current=0;bars.current=[];armed.current=true;setRecording(true);setWorkMessage('En attente de la première note…');}}
  async function openLoop(){
@@ -637,7 +637,7 @@ function App(){
  <input aria-label="Morphose" type="range" min="0" max="1" step=".01" value={original?0:mix} onChange={e=>{dry(false);manual(Number(e.target.value))}}/>
  <div><button onClick={()=>navigate('sky')}>Ambiance</button>
  <button aria-pressed={original} onClick={()=>dry(!original)}>{original?'Retour au O•°':'Piano seul'}</button>
- <button onClick={()=>navigate('library')}>Mes O•°</button></div>
+ <button onClick={()=>navigate('library')}>O•°</button></div>
  <small>Glisse sur le soleil pour changer d’O•°</small>
  </div>:<div className="sun-tools">
  <button disabled={busy} onClick={()=>navigate('sky')}>{air&&air!==4?skies[air]:'Ambiance'}</button>
@@ -674,7 +674,7 @@ function App(){
  <p className="compat-note">Un port uniquement MIDI ne transmet pas le son du piano. Un clavier maître seul ne convient pas.</p>
  {ready&&<p role="status">Piano connecté. Pour activer les effets audio, reviens à l’accueil.</p>}
  </section> <section className={'usb-session'+(ready?' is-ready':'')} aria-label="Connexion au piano Yamaha">
- {ready?<div className="usb-connected"><div className="usb-signal"><i/><span><strong>{connectedName}</strong><small>{midiSeen?'Prêt à jouer':'Connecté · joue une note'}</small></span></div><button className="quiet" disabled={busy} onClick={stop}>Déconnecter</button></div>:<><div className="usb-top"><div><small className="usb-kicker">USB · MIDI + AUDIO</small><h2>Relier mon piano</h2><p>Branchez le piano en USB puis autorisez le MIDI si demandé.</p></div><button className="primary" disabled={loading||busy} onClick={()=>void scan()}>{loading?'Connexion…':'Connecter'}</button></div>
+ {ready?<div className="usb-connected"><div className="usb-signal"><i/><span><strong>{connectedName}</strong><small>{midiSeen?'Prêt à jouer':'Connecté · joue une note'}</small></span></div><button className="quiet" disabled={busy} onClick={stop}>Déconnecter</button></div>:<><div className="usb-top"><div><small className="usb-kicker">USB · MIDI + AUDIO</small><h2>Connecter le piano</h2><p>Branchez le piano en USB puis autorisez le MIDI si demandé.</p></div><button className="primary" disabled={loading||busy} onClick={()=>void scan()}>{loading?'Connexion…':'Connecter'}</button></div>
  {ready&&<details className="usb-help"><summary>Équilibre · {profile.name}</summary>
  <p>La compensation du toucher est automatique. Pour affiner cet Orizon, le piano jouera quatre notes deux fois. Baisse le volume d’écoute et laisse le clavier libre.</p>
  {calibrating.current?<button onClick={()=>transport.current?.abort()}>Annuler la mesure</button>:<>
@@ -759,7 +759,7 @@ function App(){
  <div className="study-save"><input value={panelName} maxLength={28} placeholder="Nom de cette disposition" aria-label="Nom de la disposition" onChange={e=>setPanelName(e.target.value)}/><button disabled={!panelName.trim()} onClick={()=>{setSaved([{name:panelName.trim(),layout},...saved.filter(x=>x.name!==panelName.trim())]);setPanelName('')}}>Conserver</button></div>
  {saved.map((x,i)=><div className="study-row" key={x.name}><button onClick={()=>setLayout(panel(x.layout))}>{x.name}</button><button aria-label={'Supprimer '+x.name} onClick={()=>{if(confirm('Supprimer cette disposition ?'))setSaved(saved.filter((_,j)=>i!==j))}}>×</button></div>)}
  <div className="pins">{widgets.air}{widgets.pedal}</div>
- <button className="primary" onClick={()=>navigate('play')}>Retrouver mon piano</button></>}
+ <button className="primary" onClick={()=>navigate('play')}>Retour au piano</button></>}
  {view==='library'&&<><div className="collection-intro"><span>LA COLLECTION</span><h3>{worldName}</h3><p>Choisissez une couleur sonore à explorer au piano.</p></div><div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>stageIds.includes(i)&&<button key={m.id} aria-pressed={!custom&&i===index} className={!custom&&i===index?"selected":""} disabled={busy} onClick={e=>{if(chooseBase(i)){navigate('play');}}} style={{"--swatch":ATELIER[i].color} as React.CSSProperties}><span className="living-orb" style={{"--orb":ATELIER[i].color} as React.CSSProperties}/><span className="edition-number">O•° {stageIds.indexOf(i)+1}</span><strong>{m.name}</strong><small>{m.description}</small></button>)}</div>
  <details className="atelier-details" open={stagePosition<0}><summary>Archives · {MORPHS.length-stageIds.length}</summary>
  <div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>!stageIds.includes(i)&&variants.has(m.id)&&<button key={m.id} disabled={busy} aria-pressed={i===index} onClick={()=>{if(chooseBase(i))navigate('play')}}><strong>{m.name}</strong><small>{m.description}</small></button>)}</div></details>
