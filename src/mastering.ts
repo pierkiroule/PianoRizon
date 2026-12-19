@@ -1,3 +1,4 @@
+import {inspectAudio} from './quality';
 import {room,scoreTouch,masterLevel,type Scene} from './scene.ts'
 import type {Event} from './score.ts'
 import type {PCM} from './edition';
@@ -5,10 +6,10 @@ export type MasterSettings={scene?:Scene;spatial?:boolean;warmth:number;air:numb
 export const MASTER_PRESETS:Record<string,MasterSettings>={
  Cristal:{warmth:-1.5,air:3,space:6,width:110,dynamics:12,level:-20},
  Présence:{warmth:.5,air:1,space:3,width:98,dynamics:45,level:-17},
- Naturel:{warmth:0,air:0,space:0,width:100,dynamics:15,level:-20},
+ Naturel:{warmth:0,air:0,space:0,width:100,dynamics:3,level:-21},
  Velours:{warmth:2,air:-2,space:8,width:100,dynamics:25,level:-19},
- Horizon:{warmth:1,air:2,space:16,width:120,dynamics:20,level:-19},
- Intime:{warmth:1,air:-1,space:0,width:85,dynamics:10,level:-23}
+ Horizon:{warmth:1,air:1,space:10,width:115,dynamics:8,level:-20},
+ Intime:{warmth:1,air:-1,space:4,width:105,dynamics:5,level:-23}
 };
 const db=(n:number)=>Math.pow(10,n/20);
 export const CEILING=db(-1.5);
@@ -42,7 +43,7 @@ const check=(signal:AbortSignal)=>{if(signal.aborted)throw new DOMException('Int
 export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal,events:Event[]=[]):Promise<PCM>{
  check(signal);
  if(raw.peak>=.9999)throw Error('Capture saturée : baisse le niveau USB du piano puis recapture. Le mastering ne répare pas l’écrêtage.');
- const spatial=raw.channels.length===1&&s.spatial===true;
+ const image=inspectAudio(raw.channels);const spatial=s.spatial!==false&&image.width<.075;
  const n=s.scene||spatial||s.space>0?2:raw.channels.length,c=new OfflineAudioContext(n,raw.frames,raw.rate),buffer=c.createBuffer(raw.channels.length,raw.frames,raw.rate);
  raw.channels.forEach((ch,i)=>buffer.copyToChannel(ch,i));
  const src=c.createBufferSource();src.buffer=buffer;
@@ -58,7 +59,16 @@ export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal,e
   const room=c.createConvolver();room.buffer=impulse;const wet=c.createGain();wet.gain.value=s.space/100;air.connect(room).connect(wet).connect(comp);
  }
  if(s.scene){room(c,air,comp,s.scene);scoreTouch(c,comp,s.scene,events)}
- if(spatial)stereoField(c,air,comp);
+ if(spatial){
+  // Complementary spectral placement, not a reconstruction of individual notes.
+  const mono=c.createGain();mono.channelCount=1;mono.channelCountMode='explicit';air.connect(mono);
+  for(const [hz,pan] of [[220,-.38],[880,.12],[2600,.38]]){
+   const band=c.createBiquadFilter();band.type='bandpass';band.frequency.value=hz;band.Q.value=.7;
+   const p=c.createStereoPanner();p.pan.value=pan;const g=c.createGain();g.gain.value=.18;
+   mono.connect(band).connect(p).connect(g).connect(comp);
+  }
+  stereoField(c,mono,comp).gain.value=.55;
+ }
  comp.connect(c.destination);src.start();
  const out=await c.startRendering();check(signal);
  const result=finishMaster({rate:out.sampleRate,frames:out.length,channels:Array.from({length:n},(_,i)=>out.getChannelData(i)),peak:0},s);
