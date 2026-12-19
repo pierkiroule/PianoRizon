@@ -694,7 +694,7 @@ function App(){
   {readingSound&&<p role="status">Préparation du son…</p>}
   {audioError&&<p role="alert">{audioError}</p>}
   {sounds.length>0&&<>
-   {air===4&&<label className="local-check"><input type="checkbox" checked={autoAir} onChange={e=>{setAutoAir(e.target.checked);try{localStorage.setItem('po-autoAir',JSON.stringify(e.target.checked))}catch{}}}/> Auto · atténuer la boucle dans les passages denses et les pauses</label>}
+   {air===4&&<label className="local-check"><input type="checkbox" checked={autoAir} onChange={e=>{setAutoAir(e.target.checked);try{localStorage.setItem('po-autoAir',JSON.stringify(e.target.checked))}catch{}}}/> Milieu vivant · extraire les grains et les faire résonner avec mon jeu</label>}
    {air===4&&sounds.some(x=>x.id===soundId)&&<details className="chop-entry"><summary>Découper le son actif</summary>
     <button disabled={readingSound||recording} onClick={async()=>{
      if(await selectSound(soundId)){silence();setChopping(true);dialog.current?.scrollTo(0,0);}
@@ -753,7 +753,7 @@ function App(){
  }}/>}
  <details className="atelier-details"><summary>Justesse •° · active</summary>
  <p>Les matières générées suivent les notes et la pédale. Quand le jeu se densifie, elles laissent plus de place au piano. Les résonances incertaines s’effacent.</p>
- <small>Les boucles importées gardent leur tonalité. Auto baisse leur volume et les laisse s’éteindre après la dernière attaque.</small>
+ <small>Le mode Milieu vivant extrait des grains du paysage importé et les fait émerger selon ton jeu. Désactive-le pour retrouver la boucle originale.</small>
  </details>
  <Culture active={view==='lab'} ready={ready} busy={busy||recording} engine={native} profile={profile} mix={mix}
  live={m=>{preview(m);setMidiFX(true);manual(.8);navigate('play')}}
