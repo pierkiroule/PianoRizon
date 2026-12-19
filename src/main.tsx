@@ -306,7 +306,7 @@ function App(){
   return 1;
  }
  useEffect(()=>reportBalance(''),[index,connectedName]);
- async function calibrate(stereo=false){
+ async function calibrate(stereo=false,all=false){
   const engine=native.current,m=profile;
   if(!engine||busy||transport.current||recording||held.current.size||sustainDown.current){
    reportBalance('Relâche les touches et les pédales avant la mesure.');return;
@@ -337,9 +337,9 @@ function App(){
     });
     return;
    }
-   const measure=async(x:number)=>{
-    reportBalance(x?'Mesure de '+m.name+' · 2/2':'Mesure du piano seul · 1/2');
-    engine.panic();engine.setBalance(m,1);engine.setCaptureLevel(.62);engine.configure({...m,midiOff:false},x);
+   const measure=async(x:number,tone:Morph)=>{
+    reportBalance((all?'Calibration · ':'')+tone.name+(x?' · mesure':' · référence'));
+    engine.panic();engine.setBalance(tone,1);engine.setCaptureLevel(.62);engine.configure({...tone,midiOff:false},x);
     await delay(350,signal);
     return captureEdition(selected.deviceId,async()=>{
      for(const [note,velocity] of [[48,48],[60,68],[67,85],[72,56]]){
@@ -348,11 +348,24 @@ function App(){
     },signal,650,true);
    };
    const result=await isolatedCapture(async()=>{
-    const a=await measure(0),b=await measure(1);
-    return measuredTrim(rms(a.channels),rms(b.channels),Math.max(a.peak,b.peak));
+    const tones=all?MORPHS:[m];
+    const a=await measure(0,m);
+    let count=0;
+    for(const tone of tones){
+     const previous=savedTrim(tone,connectedName);
+     let compensation=previous;
+     try{
+      const b=await measure(1,tone);
+      signal.throwIfAborted();
+      compensation=measuredTrim(rms(a.channels),rms(b.channels),Math.max(a.peak,b.peak));
+      localStorage.setItem(trimKey(tone,connectedName),String(compensation));
+      count++;
+      if(trimKey(tone,connectedName)===key)trim=compensation;
+     }finally{engine.setBalance(tone,compensation)}
+    }
+    return count;
    });
-   signal.throwIfAborted();localStorage.setItem(key,String(result));trim=result;
-   reportBalance('Équilibre enregistré pour '+m.name+'.');
+   reportBalance(result+' Horizon(s) calibré(s) pour '+connectedName+'.');
   }catch(e){reportBalance(signal.aborted?'Mesure annulée.':(e as Error).message)}
   finally{
    engine.setCaptureLevel(1);engine.setBalance(m,trim);
@@ -676,10 +689,10 @@ function App(){
  {ready&&<p role="status">Piano connecté. Pour activer les effets audio, reviens à l’accueil.</p>}
  </section> <section className={'usb-session'+(ready?' is-ready':'')} aria-label="Connexion au piano Yamaha">
  {ready?<div className="usb-connected"><div className="usb-signal"><i/><span><strong>{connectedName}</strong><small>{midiSeen?'Prêt à jouer':'Connecté · joue une note'}</small></span></div><button className="quiet" disabled={busy} onClick={stop}>Déconnecter</button></div>:<><div className="usb-top"><div><small className="usb-kicker">USB · MIDI + AUDIO</small><h2>Connecter le piano</h2><p>Branchez le piano en USB puis autorisez le MIDI si demandé.</p></div><button className="primary" disabled={loading||busy} onClick={()=>void scan()}>{loading?'Connexion…':'Connecter'}</button></div>
- {ready&&<details className="usb-help"><summary>Équilibre · {profile.name}</summary>
+ {ready&&<details className="usb-help"><summary>Calibrage automatique des volumes</summary>
  <p>La compensation du toucher est automatique. Pour affiner cet Orizon, le piano jouera quatre notes deux fois. Baisse le volume d’écoute et laisse le clavier libre.</p>
  {calibrating.current?<button onClick={()=>transport.current?.abort()}>Annuler la mesure</button>:<>
- <button disabled={busy||recording} onClick={()=>void calibrate()}>Calibrer cet Orizon</button>
+ <button className="primary" disabled={busy||recording} onClick={()=>void calibrate(false,true)}>Calibrer tous les Horizons</button><p>Plusieurs minutes · USB Audio requis · résultats conservés sur cet appareil.</p><button disabled={busy||recording} onClick={()=>void calibrate()}>Calibrer cet Horizon uniquement</button>
  <button disabled={busy||recording} onClick={()=>void calibrate(true)}>Tester la stéréo · deux notes</button>
  <button disabled={busy||recording} onClick={()=>{
   try{localStorage.removeItem(trimKey(profile,connectedName))}catch{return reportBalance('Stockage indisponible.')}
