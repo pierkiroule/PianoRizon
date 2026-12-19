@@ -1,3 +1,4 @@
+import {Vivarium} from './Vivarium';
 import {Touch} from './scene';
 import * as Synth from './synth';
 import {localControlMessage} from './usbPiano';
@@ -718,6 +719,7 @@ function App(){
  {studies.length>0&&<details open className="atelier-details"><summary>Mes créations <span>{studies.length}</span></summary><div className="editor">{studies.map(s=><div key={s.id} className="study-row"><button disabled={busy} onClick={()=>recallStudy(s)}>{s.name}</button><button aria-label={"Supprimer "+s.name} onClick={()=>confirm("Supprimer "+s.name+" ?")&&setStudies(prev=>prev.filter(x=>x.id!==s.id))}>×</button></div>)}</div></details>}
  <h3>Épingler sur Mon Piano</h3><div className="pins">{pinList.map(x=><button key={x.id} aria-pressed={layout.pins.includes(x.id)} onClick={()=>setLayout({...layout,pins:toggle(layout.pins,x.id),show:[...new Set([...layout.show,'pins' as Tool])]})}>{x.name}</button>)}</div></>}
  <div hidden={view!=='lab'}>
+ {view==='lab'&&<Vivarium busy={busy||recording}/>}
  <Culture active={view==='lab'} ready={ready} busy={busy||recording} engine={native} profile={profile} mix={mix}
  live={m=>{preview(m);setMidiFX(true);manual(.8);navigate('play')}}
  keep={m=>{
