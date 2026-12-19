@@ -142,7 +142,7 @@ function App(){
    if(!ports.length)tell('Branche ton piano avec un câble USB de données.')
    else if(ports.length===1)await bind(ports[0])
    else tell('Choisis ton piano.')
-  }catch(e){tell(err(e))}finally{setConnecting(false)}
+  }catch(e){tell(/Platform dependent initialization failed/i.test(err(e))?'MIDI indisponible sur cet appareil. Vérifie le câble USB et reconnecte le piano, puis réessaie.':err(e))}finally{setConnecting(false)}
  }
  async function record(){
   if(recording){finish();return}
@@ -219,15 +219,7 @@ function App(){
   const next={...work,clips:work.clips.filter(x=>x.id!==c.id)}
   try{write('morphopiano-work-v1',next);setWork(next);setMaster(null);sourceRef.current=null;setSourceKind('');select('');void archive(c.id,null).catch(()=>{})}catch{tell('Suppression impossible.')}
  }
- useEffect(()=>{
-  let active=true
-  if(navigator.requestMIDIAccess&&navigator.permissions)void navigator.permissions.query({name:'midi',sysex:false} as PermissionDescriptor).then(async p=>{
-   if(!active||p.state!=='granted'||access.current)return
-   const a=await navigator.requestMIDIAccess({sysex:false});if(!active||access.current)return
-   access.current=a;a.onstatechange=()=>refresh(a);refresh(a)
-  }).catch(()=>{})
-  return()=>{active=false}
- },[])
+ // Web MIDI is initialized only by the explicit Connect button.
  useEffect(()=>{listSounds().then(setSounds).catch(()=>{});return()=>{mic.current?.getTracks().forEach(t=>t.stop());controller.current?.abort();clearTimeout(timeout.current);stopGesture();input.current?.close();if(access.current)access.current.onstatechange=null;engine.current?.dispose();silence()}},[])
  useEffect(()=>{try{write('po-instrument',{id:horizon.id,custom:horizon,mix,air:horizon.air,airLevel:horizon.airLevel,soundId:horizon.soundId})}catch{}},[horizon,mix])
  useEffect(()=>{const hidden=()=>{if(document.hidden){controller.current?.abort();resetKeys();if(take.current)finish();silence()}else if(initialAudio.current&&!state.current.busy)updateSound(state.current.horizon)};document.addEventListener('visibilitychange',hidden);return()=>document.removeEventListener('visibilitychange',hidden)},[])
