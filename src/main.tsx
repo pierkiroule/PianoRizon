@@ -79,8 +79,8 @@ function App(){
  const [reference,setReference]=useState<Morph|null>(null);
  const [undoTone,setUndoTone]=useState<Morph|null>(null);
  const world=Math.floor(index/12)*12;
- const worldName=['PRISME','PATINE','RÉSONANCE'][world/12];
- const stageIds=stageOrder(world);
+ const worldName='Mes horizons';
+ const stageIds=[...stageOrder(0),...stageOrder(12),...stageOrder(24)];
  const stagePosition=stageIds.indexOf(index);
  const count=stageIds.length;
  const stepOrizon=(dir:number)=>chooseBase(stageIds[stagePosition<0?(dir>0?0:count-1):(stagePosition+dir+count)%count]);
@@ -141,12 +141,12 @@ function App(){
  const [bankError,setBankError]=useState('')
  function wakeBank(){
   setBankError('')
-  void unlock().then(()=>prepareBank(padContext()!)).then(()=>setAwake(true)).catch(()=>{setAwake(false);setBankError('Vivarium indisponible · réessayer')})
+  void unlock().then(()=>prepareBank(padContext()!)).then(()=>setAwake(true)).catch(()=>{setAwake(false);setBankError('Matières indisponibles · réessayer')})
  }
  useEffect(()=>{
   if(air!==VIVARIUM)return
   let active=true
-  void prepareBank(new OfflineAudioContext(1,1,48000)).catch(()=>{if(active)setBankError('Vivarium indisponible · réessayer')})
+  void prepareBank(new OfflineAudioContext(1,1,48000)).catch(()=>{if(active)setBankError('Matières indisponibles · réessayer')})
   return ()=>{active=false}
  },[air])
  const [sounds,setSounds]=useState<Sound[]>([]),[soundId,setSoundId]=useState<string>(last?.soundId??'');
@@ -600,7 +600,7 @@ function App(){
  <div className="sun-panel">
  <div className="stage sculpture-stage" ref={stage}>
  <Crown index={stagePosition} count={count} step={stepOrizon} mix={mix} select={n=>chooseBase(stageIds[n])} change={manual} edit={modify} immerse={()=>setImmersive(v=>!v)} disabled={busy||intro||view!=='play'} wake={wake}/>
- <button className="world" disabled={busy} onClick={()=>{if(demo){dry(false);chooseBase((world+12)%36)}else setIntro(true)}}>{worldName}•° ⌄{mode>0&&<i aria-label="Réso actif" className="reso-light"/>}</button>
+ <button className="world" disabled={busy} onClick={()=>{navigate('library')}}>Horizons ⌄{mode>0&&<i aria-label="Réso actif" className="reso-light"/>}</button>
  <output className="mix-value">{Math.round((original?0:playArt?.mix??mix)*100)} %</output>
  </div>
  <div className="sun-title">
@@ -704,7 +704,7 @@ function App(){
   const ok=await selectSound('',file);
   if(ok){setAirLevel(.72);setWorkMessage('');navigate('play')}
   return ok;
- }}/>}
+ }}/>}</details>
  {view==='sky'&&!chopping&&<div className="sky">
  <div className="work-actions"><button className="primary" disabled={busy||recording||readingSound||waiting} onClick={()=>void openLoop()}>◎ Looper•°</button>
  <button disabled={readingSound} onClick={()=>filePicker.current?.click()}>＋ WAV ou MP3</button><button disabled={busy||recording||readingSound} onClick={()=>void captureLandscape()}>● Capturer un paysage · 10 s</button></div>
@@ -740,7 +740,7 @@ function App(){
 
    <small>3 min · 40 Mo maximum. Fichier conservé sur cet appareil.</small>
   </>}
-  {air===VIVARIUM&&<button onClick={()=>navigate("lab")}>Modifier le Vivarium •°</button>}
+  {air===VIVARIUM&&<button onClick={()=>navigate("lab")}>Modifier les matières</button>}
   {air>=5&&air!==VIVARIUM&&<div className="grain-settings">
  <strong>Grain•° · {skies[air]}</strong><small>La première note fait naître la texture. Elle disparaît dans le silence.</small>
  <label>Usure<Trace kind="grain" value={wear}/><input type="range" min="0" max="1" step=".01" value={wear} onChange={e=>setWear(+e.target.value)}/></label>
@@ -748,7 +748,7 @@ function App(){
  <label>Alchimie · seconde texture <select value={second} onChange={e=>setSecond(+e.target.value)}><option value={0}>Aucune</option>{grains.map((g,i)=><option key={g} value={i+1}>{g}</option>)}</select></label></div>}
   {air>0?<><p>{hints[air]}</p><label>Volume de l’ambiance · {Math.round(airLevel*100)} %<input type="range" min="0" max={MAX_AIR} step=".01" value={airLevel} aria-valuetext={Math.round(airLevel*100)+" %"} disabled={busy} onChange={e=>setAirLevel(+e.target.value)}/></label>
   <small>Son envoyé à la sortie audio de ton appareil. Choisis le Yamaha comme sortie USB pour l’entendre sur le piano.</small></>:<p>Ajoute un fond sonore qui suit tes notes, sans utiliser le micro.</p>}</div>}
- {view==='pedal'&&<div className="pedal-options"><p>Garde la pédale enfoncée pour passer du piano à l’Orizon et revenir. Relâche pour garder le son. Au prochain appui, le mouvement s’inverse. Pour mieux entendre les notes ajoutées, augmente la présence dans Mon Labo, mode Chimiste.</p><label className="native-slider">Durée du trajet · {period} s<input aria-label="Durée aller de la morphose" type="range" min="2" max="20" value={period} onChange={e=>changePedalSpeed(Number(e.target.value))}/></label></div>}
+ {view==='pedal'&&<div className="pedal-options"><p>Garde la pédale enfoncée pour passer du piano à l’Orizon et revenir. Relâche pour garder le son. Au prochain appui, le mouvement s’inverse. Pour mieux entendre les notes ajoutées, augmente la présence dans les réglages experts.</p><label className="native-slider">Durée du trajet · {period} s<input aria-label="Durée aller de la morphose" type="range" min="2" max="20" value={period} onChange={e=>changePedalSpeed(Number(e.target.value))}/></label></div>}
  {view==='layout'&&<>
  <p>Choisis un point de départ, puis ajuste tes commandes. Ce navigateur garde ta disposition.</p>
  <div className="pins">{Object.entries(layouts).map(([name,show])=><button key={name} onClick={()=>setLayout(panel({show,order:show,pins:layout.pins}))}>{name}</button>)}</div>
@@ -760,14 +760,14 @@ function App(){
  {saved.map((x,i)=><div className="study-row" key={x.name}><button onClick={()=>setLayout(panel(x.layout))}>{x.name}</button><button aria-label={'Supprimer '+x.name} onClick={()=>{if(confirm('Supprimer cette disposition ?'))setSaved(saved.filter((_,j)=>i!==j))}}>×</button></div>)}
  <div className="pins">{widgets.air}{widgets.pedal}</div>
  <button className="primary" onClick={()=>navigate('play')}>Retrouver mon piano</button></>}
- {view==='library'&&<><div className="collection-intro"><span>LA COLLECTION</span><h3>{worldName} · {count} O•°</h3><p>Choisissez une couleur sonore à explorer au piano.</p></div><div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>stageIds.includes(i)&&<button key={m.id} aria-pressed={!custom&&i===index} className={!custom&&i===index?"selected":""} disabled={busy} onClick={e=>{if(chooseBase(i)){navigate('play');}}} style={{"--swatch":ATELIER[i].color} as React.CSSProperties}><span className="living-orb" style={{"--orb":ATELIER[i].color} as React.CSSProperties}/><span className="edition-number">O•° {stageIds.indexOf(i)+1}</span><strong>{m.name}</strong><small>{m.description}</small></button>)}</div>
- <details className="atelier-details" open={stagePosition<0}><summary>Archives · {12-stageIds.length}</summary>
- <div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>i>=world&&i<world+12&&variants.has(m.id)&&<button key={m.id} disabled={busy} aria-pressed={i===index} onClick={()=>{if(chooseBase(i))navigate('play')}}><strong>{m.name}</strong><small>{m.description}</small></button>)}</div></details>
+ {view==='library'&&<><div className="collection-intro"><span>LA COLLECTION</span><h3>{worldName}</h3><p>Choisissez une couleur sonore à explorer au piano.</p></div><div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>stageIds.includes(i)&&<button key={m.id} aria-pressed={!custom&&i===index} className={!custom&&i===index?"selected":""} disabled={busy} onClick={e=>{if(chooseBase(i)){navigate('play');}}} style={{"--swatch":ATELIER[i].color} as React.CSSProperties}><span className="living-orb" style={{"--orb":ATELIER[i].color} as React.CSSProperties}/><span className="edition-number">O•° {stageIds.indexOf(i)+1}</span><strong>{m.name}</strong><small>{m.description}</small></button>)}</div>
+ <details className="atelier-details" open={stagePosition<0}><summary>Archives · {MORPHS.length-stageIds.length}</summary>
+ <div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>!stageIds.includes(i)&&variants.has(m.id)&&<button key={m.id} disabled={busy} aria-pressed={i===index} onClick={()=>{if(chooseBase(i))navigate('play')}}><strong>{m.name}</strong><small>{m.description}</small></button>)}</div></details>
  {studies.length>0&&<details open className="atelier-details"><summary>Mes créations <span>{studies.length}</span></summary><div className="editor">{studies.map(s=><div key={s.id} className="study-row"><button disabled={busy} onClick={()=>recallStudy(s)}>{s.name}</button><button aria-label={"Supprimer "+s.name} onClick={()=>confirm("Supprimer "+s.name+" ?")&&setStudies(prev=>prev.filter(x=>x.id!==s.id))}>×</button></div>)}</div></details>}
- <h3>Épingler sur Mon Piano</h3><div className="pins">{pinList.map(x=><button key={x.id} aria-pressed={layout.pins.includes(x.id)} onClick={()=>setLayout({...layout,pins:toggle(layout.pins,x.id),show:[...new Set([...layout.show,'pins' as Tool])]})}>{x.name}</button>)}</div></>}
+ <details className="atelier-details"><summary>Favoris</summary><div className="pins">{pinList.map(x=><button key={x.id} aria-pressed={layout.pins.includes(x.id)} onClick={()=>setLayout({...layout,pins:toggle(layout.pins,x.id),show:[...new Set([...layout.show,'pins' as Tool])]})}>{x.name}</button>)}</div></details></>}
  <div hidden={view!=='lab'}>
  {view==='lab'&&<section className="collection-intro"><span>FABRIQUE D’ORIZONS</span><h3>Faire naître un univers</h3><p>Choisis un piano, ajoute une matière sonore et joue. Affine ensuite ton O•° dans les réglages experts.</p><div className="pins"><button disabled={busy} onClick={()=>navigate('library')}>Choisir un piano / O•°</button><button disabled={busy} onClick={()=>navigate('sky')}>Importer un paysage sonore</button><button disabled={busy} onClick={()=>navigate('play')}>Essayer au piano</button></div></section>}
- {view==='lab'&&<Vivarium active={air===VIVARIUM} mask={air===VIVARIUM?habitat:0} level={airLevel} busy={busy||recording||readingSound}
+ <details className="atelier-details"><summary>Bibliothèque de matières</summary>{view==='lab'&&<Vivarium active={air===VIVARIUM} mask={air===VIVARIUM?habitat:0} level={airLevel} busy={busy||recording||readingSound}
  change={(mask,level)=>{
   cancelQueue()
   if(!mask){silence();setAir(0);return}
@@ -776,27 +776,27 @@ function App(){
  play={()=>{wakeBank();navigate('play')}}
  save={label=>{
   if(studies.length>=40)return false
-  const name=label||(variant.name+' · Vivarium '+(studies.length+1)).slice(0,40)
+  const name=label||(variant.name+' · Horizon '+(studies.length+1)).slice(0,40)
   setStudies(prev=>[{id:crypto.randomUUID(),name,morph:{...profile,name},mix},...prev].slice(0,40))
   return true
- }}/>}
- <details className="atelier-details"><summary>Justesse •° · active</summary>
+ }}/>}</details>
+ <details className="atelier-details"><summary>Adaptation harmonique automatique</summary>
  <p>Les matières générées suivent les notes et la pédale. Quand le jeu se densifie, elles laissent plus de place au piano. Les résonances incertaines s’effacent.</p>
  <small>Le mode Milieu vivant extrait des grains du paysage importé et les fait émerger selon ton jeu. Désactive-le pour retrouver la boucle originale.</small>
  </details>
- <Culture active={view==='lab'} ready={ready} busy={busy||recording} engine={native} profile={profile} mix={mix}
+ <details className="atelier-details"><summary>Génération avancée</summary><Culture active={view==='lab'} ready={ready} busy={busy||recording} engine={native} profile={profile} mix={mix}
  live={m=>{preview(m);setMidiFX(true);manual(.8);navigate('play')}}
  keep={m=>{
   if(studies.length>=40)return false;
   setStudies(prev=>[{id:crypto.randomUUID(),name:m.name.slice(0,40),morph:m,mix:.8},...prev]);
   return true;
- }}/>
- <details className="atelier-details"><summary>Expert · personnaliser et fusionner</summary>
- <details className="atelier-details"><summary>Réso•° · {['Figé','Vivant','Évolutif'][mode]}</summary>
+ }}/></details>
+ <details className="atelier-details" open={chem}><summary>Réglages de cet horizon</summary>
+ <details className="atelier-details"><summary>Adaptation · {['Figé','Vivant','Évolutif'][mode]}</summary>
  <div className="pins">{['Figé','Vivant','Évolutif'].map((name,i)=><button key={name} disabled={busy} aria-pressed={mode===i} onClick={()=>{modeSet(i);try{localStorage.setItem('po-mode',String(i))}catch{}}}>{name}</button>)}</div>
  <p>{['Réglages fixes.','Adaptation entre tes phrases, sans mémoire durable.','Apprentissage local par O•°. Seules les statistiques et les réglages sont conservés.'][mode]}</p>
  {mode===2&&<button onClick={()=>{try{localStorage.removeItem(memoryKey)}catch{}modeSet(1);try{localStorage.setItem('po-mode','1')}catch{}}}>Effacer la mémoire de cet O•° et revenir à Vivant</button>}</details>
- <div className="lab-mode"><button aria-pressed={!chem} onClick={()=>setChem(false)}>Fusion</button><button aria-pressed={chem} onClick={()=>setChem(true)}>Réglages experts</button></div>
+ <div className="lab-mode"><button aria-pressed={chem} onClick={()=>setChem(true)}>Personnaliser</button><button aria-pressed={!chem} onClick={()=>setChem(false)}>Fusion avancée</button></div>
  <div hidden={chem}><Fusion key={world} world={world} studies={studies.filter(s=>MORPHS.slice(world,world+12).some(m=>m.id===s.morph.id))} preview={preview}/></div>
  <div hidden={!chem} className="atelier-details tone">
  <h3>{displayName}•°</h3>
