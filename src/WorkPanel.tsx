@@ -9,7 +9,7 @@ import {MASTER_PRESETS,type MasterSettings} from './mastering';
 import {choosePianoAudio} from './usbPiano';
 import type {Study} from './collection';
 import {cleanClip,cleanWork,splitClip,remorph,workDuration,midiFile,uid,type Work,type Clip,type Note} from './score';
-type Props={goPlay:()=>void;studies:Study[];work:Work;change:(w:Work)=>void;undo:()=>void;canUndo:boolean;ready:boolean;busy:boolean;recording:boolean;play:(clips:Clip[],device?:string,allowMono?:boolean)=>Promise<void>;stop:()=>void;replace:(id:string)=>void;selected:string;choose:(id:string)=>void;position:number;message:string;hasMaster:boolean;masterInfo:{title:string;rawPeak:number;peak?:number;rate:number;channels:number;seconds:number}|null;studio:React.ReactNode;restoring:boolean;encoding:boolean};
+type Props={goPlay:()=>void;studies:Study[];work:Work;change:(w:Work)=>void;undo:()=>void;canUndo:boolean;ready:boolean;busy:boolean;recording:boolean;play:(clips:Clip[],device?:string,allowMono?:boolean,signature?:boolean)=>Promise<void>;stop:()=>void;replace:(id:string)=>void;selected:string;choose:(id:string)=>void;position:number;message:string;hasMaster:boolean;masterInfo:{title:string;rawPeak:number;peak?:number;rate:number;channels:number;seconds:number}|null;studio:React.ReactNode;restoring:boolean;encoding:boolean};
 const secs=(ms:number)=>(ms/1000).toFixed(1)+' s';
 function download(blob:Blob,name:string){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),4000);}
 const slug=(s:string)=>s.replace(/[^\p{L}\p{N}_ -]/gu,'').trim().slice(0,60)||'pianOrizon';
@@ -54,10 +54,10 @@ export function WorkPanel(p:Props){
    refresh();navigator.mediaDevices?.addEventListener?.('devicechange',refresh);
    return()=>navigator.mediaDevices?.removeEventListener?.('devicechange',refresh);
  },[ready,busy]);
- async function capture(allowMono=true){
+ async function capture(allowMono=true,signature=false){
    const id=device||await getDevices(true);
    if(!id||!active.current)return;
-   retry(false);setNotice('');await p.play(capturedClips,id,allowMono);
+   retry(false);setNotice('');await p.play(capturedClips,id,allowMono,signature);
  }
  async function importWork(f:File|undefined){if(!f)return;try{if(f.size>20*1024*1024)throw Error('Fichier trop volumineux.');const w=cleanWork(JSON.parse(await f.text()));if(work.clips.length&&!confirm('Remplacer les prises actuelles par cette sauvegarde ?'))return;if(!w)throw Error('Partition pianOrizon invalide.');change(w);p.choose('');setNotice('Œuvre importée.');}catch(e){setNotice(String(e));}finally{if(file.current)file.current.value='';}}
  return <section className="work-panel">
@@ -73,6 +73,8 @@ export function WorkPanel(p:Props){
  <p>{!ready?'Connecte ton piano en USB pour enregistrer son timbre.':device?'Le piano rejoue ta prise. Une seconde lecture est possible si le niveau est trop fort.':'Autorise l’accès audio si demandé. Le piano rejouera ensuite ta prise.'}</p>
  {ready&&<><small>{device?'✓ '+(ports.find(d=>d.deviceId===device)?.label||'Entrée sélectionnée'):'Recherche automatique du piano USB'}</small>
  <button className="primary" disabled={lock||!clip||captureDuration>180000} onClick={()=>void capture()}>{reading?'Détection…':busy?'Capture en cours…':'Créer mon audio'}</button>
+ <button disabled={lock||!clip||captureDuration>180000} onClick={()=>void capture(true,true)}>Signature HD · multipasse</button>
+ <small>Signature HD : capture intégrale puis rejeux sélectifs des registres. Durée jusqu’à quatre lectures ou davantage en cas de nouvelle capture.</small>
  <small>Coupe les autres sons et tout retour micro. La stéréo est vérifiée avant sauvegarde. Tu pourras ajouter l’ambiance après la capture.</small>
  {ports.some(d=>d.label)&&<details className="usb-help" open={manual}><summary>Entrée audio</summary>
  <select aria-label="Entrée audio du piano" disabled={lock} value={device} onChange={e=>{
