@@ -12,6 +12,8 @@ export const skies=['Aucune','Embruns','Cosmos','Pulsation','Mes sons',...grains
 export const hints=['','Une vague se lève avec ton toucher.','Une lueur prolonge tes notes à l’octave.','Les graves portent une percussion discrète.','La première note lance la boucle. Choisis Aucune pour l’arrêter.'];
 
 // The same MIDI-driven score feeds the live output and the offline renderer.
+let atmosphereReference=440;
+export function tuneAtmosphere(hz:number){if(Number.isFinite(hz))atmosphereReference=Math.max(415,Math.min(466,hz));}
 export class Pattern{
  last=-Infinity; beat=.52; count=0;
  hit(mode:number,n:number,v:number,t:number){
@@ -192,7 +194,7 @@ class Layer{
      const s=this.ctx.createBufferSource(),g=this.ctx.createGain();
      s.buffer=this.buffers[k]??=sample(this.ctx,k);
      // Fold into a gentle octave while preserving the played pitch class.
-     s.playbackRate.value=k===1?2**(((n-21)%12)/12-1):speed
+     s.playbackRate.value=k===1?(atmosphereReference/440)*2**(((n-21)%12)/12-1):speed
      g.gain.value=amp;
      s.connect(g).connect(group);s.start(t+wait)
      if(k===1){g.gain.setTargetAtTime(0,t+1.25,.12);s.stop(t+2)}
