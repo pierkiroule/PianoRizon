@@ -25,7 +25,7 @@ export function finishMaster(pcm:PCM,s:MasterSettings):PCM{
  const {peak,rms}=measure(channels);
  if(!peak||!rms)return {...pcm,peak:0};
  // Full-buffer RMS target, conservative gain cap, linked peak limiter with lookahead.
- const gain=Math.min(db(s.level)/rms,db(12),CEILING/peak*db(3));
+ const gain=Math.min(db(s.level)/rms,db(9),CEILING/peak);
  const ahead=Math.max(1,Math.round(rate*.005)),release=Math.exp(-1/(rate*.09));
  let envelope=1,actualPeak=0;
  // Block lookahead bounds the future peak, with a smooth release and hard safety ceiling.
@@ -64,7 +64,16 @@ export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal,e
   const mono=c.createGain();mono.channelCount=1;mono.channelCountMode='explicit';air.connect(mono);
   for(const [hz,pan] of [[220,-.38],[880,.12],[2600,.38]]){
    const band=c.createBiquadFilter();band.type='bandpass';band.frequency.value=hz;band.Q.value=.7;
-   const p=c.createStereoPanner();p.pan.value=pan;const g=c.createGain();g.gain.value=.18;
+   const p=c.createStereoPanner();p.pan.value=pan;const g=c.createGain();g.gain.value=.14;
+   // MIDI-informed register emphasis, smoothed to avoid audible gain jumps.
+   const held=new Map<number,number>();let last=-1;
+   for(const e of events){
+    if(e.kind==='on')held.set(e.n,e.v);else if(e.kind==='off')held.delete(e.n);else if(e.kind==='boundary')held.clear();else continue;
+    const t=Math.max(0,e.t/1000);if(t>=raw.frames/raw.rate||t-last<.045)continue;last=t;
+    let weight=0,total=0;
+    for(const [note,velocity] of held){const f=440*2**((note-69)/12);const distance=Math.log2(f/hz);weight+=velocity*Math.exp(-distance*distance/2);total+=velocity;}
+    g.gain.setTargetAtTime(.10+.12*(total?weight/total:0),t,.08);
+   }
    mono.connect(band).connect(p).connect(g).connect(comp);
   }
   stereoField(c,mono,comp).gain.value=.55;
