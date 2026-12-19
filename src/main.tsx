@@ -521,8 +521,21 @@ function App(){
         const frames=Math.min(pcm.frames,stem.frames);
         let energy=0,refEnergy=0;
         for(let i=0;i<frames;i+=4){const x=(a[i]+b[i])*.5;energy+=x*x;refEnergy+=((left[i]+right[i])*.5)**2;}
-        const gain=group.pan*Math.min(1,Math.sqrt(refEnergy/Math.max(1e-12,energy)));
-        for(let i=0;i<frames;i++){const x=(a[i]+b[i])*.5*gain;left[i]+=x;right[i]-=x;}
+        // Estimate relative USB capture latency by normalized correlation.
+        let lag=0,best=0;
+        const stride=Math.max(4,Math.round(pcm.rate/3000)),limit=Math.round(pcm.rate*.12),window=Math.min(frames,pcm.rate*12);
+        for(let shift=-limit;shift<=limit;shift+=stride){
+         let xy=0,xx=0,yy=0;
+         for(let i=limit;i<window-limit;i+=stride*4){
+          const x=(a[i+shift]+b[i+shift])*.5,y=(pcm.channels[0][i]+(pcm.channels[1]??pcm.channels[0])[i])*.5;
+          xy+=x*y;xx+=x*x;yy+=y*y;
+         }
+         const corr=xy/Math.sqrt(Math.max(1e-12,xx*yy));
+         if(corr>best){best=corr;lag=shift;}
+        }
+        if(best<.12)continue;
+        const gain=-group.pan*Math.min(1,Math.sqrt(refEnergy/Math.max(1e-12,energy)))*Math.min(1,best*2);
+        for(let i=0;i<frames;i++){const j=i+lag;if(j<0||j>=frames)continue;const x=(a[j]+b[j])*.5*gain;left[i]+=x;right[i]-=x;}
         count++;
        }
        if(count){let peak=0;for(let i=0;i<left.length;i++)peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]));
