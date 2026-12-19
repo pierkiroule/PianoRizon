@@ -490,12 +490,14 @@ function App(){
  restartGuide();setReference(null);setUndoTone(null);setStudyName("");setCustom(null);setIndex(i);if(!state.current.mix)manual(.65);return true;}
  function recallStudy(study:Study){const i=MORPHS.findIndex(m=>m.id===study.morph.id);if(i<0||busy)return;
  const x=study.morph;
- if(x.air===VIVARIUM){
+ if(x.air===4&&x.soundId){
+  setAutoAir(x.autoAir??true);setAirLevel(x.airLevel??.48);void selectSound(x.soundId);
+ }else if(x.air===VIVARIUM){
   cancelQueue();setAir(VIVARIUM);setHabitat(selection(x.habitat));setAirLevel(x.airLevel??.48);dry(false);wakeBank()
  }else if((x.air??0)>=5&&i>=12){
   setAir(x.air!);setAirLevel(x.airLevel??.24);setWear(x.wear??.38);setReact(x.reactivity??.55);setSecond(x.second??0);setSeed(x.seed??2147);
   void unlock().then(()=>setAwake(true)).catch(()=>setAwake(false));
- }else if(air>=5||i>=12&&air<4){silence();setAir(0)}
+ }else if(!x.air||air>=5||i>=12&&air<4){silence();setAir(0)}
  restartGuide();setReference(null);setUndoTone(null);setStudyName("");setCustom({...study.morph,name:study.name});setIndex(i);manual(study.mix);setNotice(study.name+' · restauré');navigate('play');}
  function preview(m:Morph){if(busy)return;restartGuide();setReference(null);setUndoTone(null);setStudyName("");setCustom(m);setIndex(Math.max(0,MORPHS.findIndex(x=>x.id===m.id)));manual(.75);setChem(true);setNotice('Nouvel O° prêt à jouer.');dialog.current?.scrollTo(0,0);}
  async function share(){const url=new URL(location.href);url.hash=presetFragment(profile,mix);try{if(navigator.share){await navigator.share({title:'pianOrizon•° — '+variant.name,url:url.href});}else{await navigator.clipboard.writeText(url.href);setNotice('Lien de ton Orizon copié.');}}catch(e){if((e as Error).name!=='AbortError')setNotice('Partage indisponible : '+String(e));}}
@@ -689,8 +691,9 @@ function App(){
     setAir(i);
   }}>{name}</button>)}</div></details>
   <input hidden ref={filePicker} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" onChange={e=>{
-    const f=e.target.files?.[0];e.target.value='';if(f)void selectSound('',f);
+    const f=e.target.files?.[0];e.target.value='';if(f){setAutoAir(true);void selectSound('',f);}
   }}/>
+  {air===4&&<div className="pins"><button className="primary" disabled={busy||readingSound} onClick={()=>{setAutoAir(true);navigate('play')}}>Jouer ce milieu</button><button disabled={busy||readingSound} onClick={saveStudy}>Conserver cet O•°</button></div>}
   {readingSound&&<p role="status">Préparation du son…</p>}
   {audioError&&<p role="alert">{audioError}</p>}
   {sounds.length>0&&<>
