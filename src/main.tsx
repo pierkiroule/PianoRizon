@@ -389,7 +389,7 @@ function App(){
    signal.throwIfAborted();
    if(selected){
     const pcm=await isolatedCapture(()=>captureEdition(selected.deviceId,phrase,signal,650,true));
-    if(pcm.peak>.001){const level=Math.max(.35,Math.min(.72,.62*.65/pcm.peak));try{localStorage.setItem('po-capture-level:'+name,String(level))}catch{};reportBalance('Signature jouée · niveau Studio calibré.');setMessage('MIDI connecté · retour audio mesuré.')}
+    if(pcm.peak>.001){const measured=Math.max(.35,Math.min(.72,.62*.65/pcm.peak));try{const old=Number(localStorage.getItem('po-capture-level:'+name));const level=old>=.35&&old<=.72?Math.min(measured,old*.8+measured*.2):measured;localStorage.setItem('po-capture-level:'+name,String(level))}catch{};reportBalance('Signature jouée · niveau Studio calibré.');setMessage('MIDI connecté · retour audio mesuré.')}
     else{reportBalance('Signature jouée · retour audio silencieux.');setMessage('MIDI connecté · audio à vérifier.')}
    }else{await phrase();reportBalance('Signature jouée · USB Audio non détecté.');setMessage('MIDI connecté · audio non vérifié.')}
   }catch(e){if(!signal.aborted){reportBalance('Vérification audio indisponible.');setMessage('MIDI connecté · calibration à relancer.')}}finally{
@@ -503,7 +503,12 @@ function App(){
      },controller.signal,3500,allowMono);
      captureGrains.current=null;
      if(items.length)pcm.particles=items;
-     if(pcm.peak<.995)return pcm;
+     if(pcm.peak<.995){
+      // Only reduce gain from real performances: quiet playing must never trigger gain inflation.
+      if(pcm.peak>.78){const next=Math.max(.35,Math.min(level,level*.68/pcm.peak));try{localStorage.setItem('po-capture-level:'+connectedName,String(next))}catch{}}
+      return pcm;
+     }
+     try{localStorage.setItem('po-capture-level:'+connectedName,String(Math.max(.35,level*.65)))}catch{}
     }
     throw Error('Niveau USB toujours trop élevé. Réduis le gain de l’entrée audio avant de réessayer.');
    }finally{captureGrains.current=null;engine.setCaptureLevel(1);panicSound();}
@@ -713,8 +718,8 @@ function App(){
  {ready&&<p role="status">Piano connecté. Pour activer les effets audio, reviens à l’accueil.</p>}
  </section> <section className={'usb-session'+(ready?' is-ready':'')} aria-label="Connexion au piano Yamaha">
  {ready?<div className="usb-connected"><div className="usb-signal"><i/><span><strong>{connectedName}</strong><small>{midiSeen?'Prêt à jouer':'Connecté · joue une note'}</small></span></div><button className="quiet" disabled={busy} onClick={stop}>Déconnecter</button></div>:<><div className="usb-top"><div><small className="usb-kicker">USB · MIDI + AUDIO</small><h2>Connecter le piano</h2><p>Branchez le piano en USB puis autorisez le MIDI si demandé.</p></div><button className="primary" disabled={loading||busy} onClick={()=>void scan()}>{loading?'Connexion…':'Connecter'}</button></div>
- {ready&&<details className="usb-help"><summary>Calibrage automatique des volumes</summary>
- <p>La compensation du toucher est automatique. Pour affiner cet Orizon, le piano jouera quatre notes deux fois. Baisse le volume d’écoute et laisse le clavier libre.</p>
+ {ready&&<details className="usb-help"><summary>Paramètres avancés · équilibre sonore</summary>
+ <p>Le niveau de capture est ajusté automatiquement à la connexion et affiné lors des captures Studio. Les mesures approfondies restent facultatives. Baisse le volume avant de les lancer.</p>
  {calibrating.current?<button onClick={()=>transport.current?.abort()}>Annuler la mesure</button>:<>
  <button className="primary" disabled={busy||recording} onClick={()=>{if(native.current)void connectionJingle(native.current,connectedName)}}>Signature · calibrer la connexion et le Studio</button><button disabled={busy||recording} onClick={()=>void calibrate(false,true)}>Calibrage approfondi des Horizons</button><p>Plusieurs minutes · USB Audio requis · résultats conservés sur cet appareil.</p><button disabled={busy||recording} onClick={()=>void calibrate()}>Calibrer cet Horizon uniquement</button>
  <button disabled={busy||recording} onClick={()=>void calibrate(true)}>Tester la stéréo · deux notes</button>
