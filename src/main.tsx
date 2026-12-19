@@ -1,3 +1,4 @@
+import {Touch} from './scene';
 import * as Synth from './synth';
 import {localControlMessage} from './usbPiano';
 import {Culture} from './Culture';
@@ -112,11 +113,23 @@ function App(){
   if(!midiFX&&!state.current.mix)manual(.65);setMidiFX(v=>!v);
  }
 
+ const touchLayer=useRef<Touch|null>(null),[presenceOn,setPresenceOn]=useState(true)
+ const presenceRef=useRef(true);presenceRef.current=presenceOn
+ function armTouch(){
+  void unlock().then(()=>{
+   const c=padContext()
+   if(c&&touchLayer.current?.c!==c)touchLayer.current=new Touch(c,c.destination,{seat:'Confident',phones:false,touch:true})
+  }).catch(()=>{})
+ }
+ function material(n:number,v:number,off=false){
+  const c=padContext()
+  if(c?.state==='running'&&presenceRef.current&&!transport.current)touchLayer.current?.hit(n,v,c.currentTime,state.current.mix,off)
+ }
  function connectPiano(){
-  setView('play');requestAudio(true);
+  setView('play');armTouch();
   if(!native.current)void scan();
  }
- function closeIntro(){setIntro(false);firstVisit(false);try{localStorage.setItem('po-welcomed','true')}catch{}}
+ function closeIntro(){armTouch();setIntro(false);firstVisit(false);try{localStorage.setItem('po-welcomed','true')}catch{}}
  const [mode,modeSet]=useState(()=>[0,1,2].includes(readLocal('mode'))?readLocal('mode'):1);
  const [wear,setWear]=useState(last?.wear??.38),[reactivity,setReact]=useState(last?.reactivity??.55),[second,setSecond]=useState(last?.second??0);
  const [seed,setSeed]=useState(()=>last?.seed??Math.floor(Math.random()*4294967296));
@@ -214,8 +227,8 @@ function App(){
  function signal(n:number,v:number){const p=pulse.current;p.energy+=(1-p.energy)*(.12+.37*Math.pow(v/127,.8));p.pitch=p.pitch*.76+(n-21)/87*.24;p.density+=(1-p.density)*.14;dance.current?.note(n,v);}
  function noteOn(n:number,v:number){if(!native.current)return;const now=performance.now();if(armed.current&&!transport.current&&!take.current){armed.current=false;beginTake(now);}if(take.current)bars.current=[...bars.current.slice(-23),v];take.current?.on(n,v,now);held.current.add(n);
  if(state.current.profile.id.startsWith('cosmos'))window.dispatchEvent(new CustomEvent('cosmos-key',{detail:{n,v}}));
- native.current?.on(n,v,direct.current&&!transport.current);if(direct.current&&!transport.current)Synth.send('on',{n,v});airNote(n,v);signal(n,v);}
- function noteOff(n:number){take.current?.off(n,performance.now());held.current.delete(n);native.current?.off(n);if(direct.current&&!transport.current)Synth.send('off',{n});}
+ native.current?.on(n,v,direct.current&&!transport.current);if(direct.current&&!transport.current)Synth.send('on',{n,v});material(n,v);airNote(n,v);signal(n,v);}
+ function noteOff(n:number){material(n,0,true);take.current?.off(n,performance.now());held.current.delete(n);native.current?.off(n);if(direct.current&&!transport.current)Synth.send('off',{n});}
  function sustain(on:boolean){sustainDown.current=on;take.current?.pedal(on,performance.now());native.current?.sustain(on);dance.current?.sustain(on);if(direct.current&&!transport.current)Synth.send('pedal',{on});}
  function resetNative(){direct.current=false;setSynth(false);Synth.send('reset');requestAudio(false);cancelQueue();loop.current?.stop();listener.current?.clear();silence();armed.current=false;setRecording(false);pedalGesture.current=null;if(take.current)finishTake();transport.current?.abort();pedalDown.current=false;sustainDown.current=false;held.current.clear();pulse.current=calm();dance.current?.resetNotes();native.current?.panic();native.current=null;midiSeenRef.current=false;setMidiSeen(false);setConnectedName('');setReady(false);setOscillate(false);}
  function stop(){exitDemo();autoConnect.current=false;generation.current++;resetNative();const m=midi.current;midi.current=null;if(m)disconnecting.current=m.dispose();setLoading(false);setPorts({inputs:[],outputs:[]});setInput('');setOutput('');setManualPorts(false);setMessage('Piano déconnecté.');}
@@ -449,7 +462,7 @@ function App(){
   if(m.piano&&m.raw!==m.piano)source=await pianoMix(source,events,true);
  }
  if(Synth.used(events)){setWorkMessage('Rendu des résonances stéréo…');source=await Synth.render(source,events,controller.signal)}
- const pcm=await renderMaster(source,masterSettings,controller.signal);if(controller.signal.aborted)throw new DOMException('Interrompu','AbortError');m.pcm=pcm;setProcessedReady(true);setMasterInfo(i=>i?{...i,peak:pcm.peak}:null);setWorkMessage('Master prêt. Préécoute-le avant d’exporter.');}catch(e){setWorkMessage((e as Error).name==='AbortError'?'Mastering interrompu.':String(e));}finally{transport.current=null;setBusy(false);}}
+ const pcm=await renderMaster(source,masterSettings,controller.signal,events);if(controller.signal.aborted)throw new DOMException('Interrompu','AbortError');m.pcm=pcm;setProcessedReady(true);setMasterInfo(i=>i?{...i,peak:pcm.peak,channels:pcm.channels.length}:null);setWorkMessage('Master prêt. Préécoute-le avant d’exporter.');}catch(e){setWorkMessage((e as Error).name==='AbortError'?'Mastering interrompu.':String(e));}finally{transport.current=null;setBusy(false);}}
  async function listenMaster(raw:boolean){const m=master.current,pcm=raw?m?.raw:m?.pcm;if(!pcm||transport.current||take.current)return;const controller=new AbortController();transport.current=controller;setBusy(true);setPosition(0);panicSound();setWorkMessage(raw?'Écoute de la capture brute…':'Préécoute du master final…');try{await previewPCM(pcm,controller.signal,setPosition,()=>{if(!raw)setAuditioned(true);});setWorkMessage('Écoute terminée.');}catch(e){setWorkMessage((e as Error).name==='AbortError'?'Écoute arrêtée.':String(e));}finally{transport.current=null;setBusy(false);setPosition(0);}}
  const fileTitle=(title:string)=>title.replace(/[^\p{L}\p{N}_ -]/gu,'').trim().slice(0,60)||'pianOrizon';
  async function exportMaster(original=false){const source=master.current;const m=source&&{pcm:original?source.raw:source.pcm,work:{...source.work,title:source.work.title+(source.piano?(source.raw===source.piano?' - piano seul':' - avec ambiance'):'')+(original?' original':' sublimé')}};if(!m?.pcm||transport.current)return;download(wav24(m.pcm),fileTitle(m.work.title)+'.wav');}
@@ -521,7 +534,7 @@ function App(){
  studio:<button onClick={()=>navigate('edition')}>Mes prises · {work.clips.length}</button>,
  pins:pinned.length?<div className="pins">{pinned.map(x=><button key={x.id} onClick={x.run}>{x.name}</button>)}</div>:null
  };
- return <main className={"morph-app atelier-app "+(immersive?"immersive ":"")+"instrument console "+(world?"patine ":"prisme ")+(awakePanel?"awake":"asleep")} onPointerDownCapture={wake} onFocusCapture={wake} style={{"--edition":themeColor} as React.CSSProperties}> {intro&&<Cosmos slot={setAudioSlot} connect={connectPiano} loading={loading} explore={!ready&&!recording&&!busy?explore:undefined} account={account} update={setAccount} resume={!first} current={displayName} world={world} recording={recording} ready={ready} name={connectedName} status={message} scan={()=>void scan()} choose={start=>{chooseBase(start);closeIntro()}} close={closeIntro}/>}
+ return <main className={"morph-app atelier-app "+(immersive?"immersive ":"")+"instrument console "+(world?"patine ":"prisme ")+(awakePanel?"awake":"asleep")} onPointerDownCapture={()=>{wake();if(!busy&&(!touchLayer.current||padContext()?.state==='suspended'))armTouch()}} onFocusCapture={wake} style={{"--edition":themeColor} as React.CSSProperties}> {intro&&<Cosmos slot={setAudioSlot} connect={connectPiano} loading={loading} explore={!ready&&!recording&&!busy?explore:undefined} account={account} update={setAccount} resume={!first} current={displayName} world={world} recording={recording} ready={ready} name={connectedName} status={message} scan={()=>void scan()} choose={start=>{chooseBase(start);closeIntro()}} close={closeIntro}/>}
  <header className="atelier-header"><button className="signature" disabled={busy} onClick={()=>{if(demo)stop();setIntro(true)}} aria-label="Retour à l’accueil pianOrizon"><span>pian<em>O</em>rizon<sup>•°</sup></span><small className="home-caption">Accueil</small></button><button className="link-usb" onClick={()=>navigate('usb')}><i className={ready?'on':''}/>{audioLive&&audioFX?'Piano + son':ready?'Piano connecté':'Connecter'}</button><button className="quiet" hidden={view!=="play"} onClick={()=>setImmersive(v=>!v)} aria-pressed={immersive}>{immersive?"Quitter":"Immersion"}</button>
  </header>
  {!demo&&!ready&&!immersive&&<button className="requirements" onClick={()=>navigate('usb')}>
@@ -550,17 +563,23 @@ function App(){
  <button className="sound-name" disabled={busy} onClick={()=>navigate('library')}><small>{custom?'MA CRÉATION':stagePosition<0?'ARCHIVE':(stagePosition+1)+' / '+count}</small><strong>{displayName}<sup>•°</sup></strong></button>
  <button aria-label="Orizon suivant" disabled={busy} onClick={()=>stepOrizon(1)}>›</button>
  </div>
- {!demo&&<div style={{display:"flex",flexWrap:"wrap",justifyContent:"center"}} className="fx-switches">
+ {!demo&&<div style={{width:'min(84%,360px)',margin:'5px auto',textAlign:'center'}}>
+ <input aria-label="Sensibilité" style={{width:'100%',accentColor:'var(--edition,#ffcda6)'}} type="range" min="0" max="1" step=".01" disabled={busy} value={mix} onChange={e=>manual(+e.target.value)}/>
+ <small>Sensibilité · {Math.round(mix*100)} %</small></div>}
+ {!demo&&<details style={{textAlign:'center',position:'relative',zIndex:4,fontSize:13}}><summary style={{cursor:'pointer',padding:7}}>Réglages avancés</summary>
+ <label><input type="checkbox" checked={presenceOn} onChange={e=>{armTouch();setPresenceOn(e.target.checked)}}/> Présence · bois et froissements</label>
+ <div style={{display:"flex",flexWrap:"wrap",justifyContent:"center"}} className="fx-switches">
  <button disabled={busy} aria-pressed={midiFX} onClick={toggleMidi}>MIDI FX</button>
  <button type="button" disabled={busy||!ready} aria-pressed={audioFX&&audioLive} onClick={()=>{setImmersive(false);requestAudio(true)}}>{audioPending?'ANNULER':'AUDIO FX'}</button>
  <button disabled={busy||!ready||startingSynth} aria-pressed={synth} onClick={toggleSynth}>{startingSynth?'…':'SYNTH'}</button>
- </div>}
+ </div>
  {synthError&&<p role="alert">{synthError}</p>}
  {synth&&!demo&&<div style={{textAlign:'center',margin:'8px auto',fontSize:13}}>
  <label>Résonance · <select aria-label="Résonance synthétique" style={{background:'#271d2b',color:'#ffdfc5',border:'1px solid #ffc99b55',borderRadius:18,padding:'8px 14px'}} value={patch} disabled={busy} onChange={e=>setPatch(Number(e.target.value))}>
  <option value={-1}>Auto · {Synth.names[autoPatch]}</option>
  {Synth.names.map((name:string,i:number)=><option key={i} value={i}>{name}</option>)}</select></label>
  <div style={{marginTop:6,opacity:.8}}>Attaque locale · Morphose dose la résonance</div></div>}
+ </details>}
  <p className="sound-story">{visibleProfile.description}</p>
  {air===4&&awake&&<div className="now-loop">
  <button aria-label="Arrêter la boucle" onClick={()=>{cancelQueue();silence();setAir(0)}}>■</button>
@@ -582,10 +601,10 @@ function App(){
  {!demo&&pinned.length>0&&<div className="side-pins">{[0,1].map(side=><div key={side}>{pinned.filter((_,i)=>i%2===side).map(x=><button key={x.id} disabled={busy} onClick={x.run}>{x.name}</button>)}</div>)}</div>}
  </div>
  <ResoBar key={memoryKey} storage={memoryKey} ref={listener} m={variant} ready={ready} locked={busy||comparing||view==='loop'} mode={mode} compare={compare}/>
- {ready&&!busy&&!demo&&(view==="play"||view==="library"||view==="sky"||view==="lab"||intro)&&<Relief pending={setAudioPending} enable={v=>{setAudioFX(v);if(v&&!state.current.mix)manual(.65)}} slot={intro?audioSlot:null} requested={connectAll} consume={()=>requestAudio(false)} live={setAudioLive} engine={native.current} index={index} mix={audioFX?mix:0}/>}
+ {ready&&!busy&&!demo&&(view==="play"||view==="library"||view==="sky"||view==="lab"||intro)&&<Relief pending={setAudioPending} enable={v=>{setAudioFX(v);if(v&&!state.current.mix)manual(.65)}} slot={null} requested={connectAll} consume={()=>requestAudio(false)} live={setAudioLive} engine={native.current} index={index} mix={audioFX?mix:0}/>}
  {!demo&&expanded&&<><details><summary>Gestes du soleil</summary><p className="gesture-guide">Glisse sur le soleil pour changer d’O•° ↔ ou doser la morphose ↕. Touche un repère pour choisir un son. Tourne la couronne pour affiner. Double touche pour l’immersion, appui long pour le Labo.</p></details>
  <section className="deck">
- {layout.order.map(k=>k!=='record'&&layout.show.includes(k)&&widgets[k]&&<div key={k} className={'tile '+(layout.wide.includes(k)?'wide':'')}>{widgets[k]}</div>)}
+ {layout.order.map(k=>k!=='record'&&k!=='mix'&&layout.show.includes(k)&&widgets[k]&&<div key={k} className={'tile '+(layout.wide.includes(k)?'wide':'')}>{widgets[k]}</div>)}
  </section>
 
  <div className="customize"><button onClick={()=>navigate('layout')}>☷ Personnaliser</button>
@@ -746,7 +765,7 @@ function App(){
  <div hidden={!chem}>   <div className="study-save"><input aria-label="Nom de ma version" maxLength={40} placeholder="Nom de ma version" value={studyName} onChange={e=>setStudyName(e.target.value)}/><button className="primary" disabled={comparing} onClick={saveStudy}>Conserver</button></div>
  <button className="primary" onClick={()=>navigate('play')}>Jouer</button></div>
  </details> {notice&&<p role="status">{notice}</p>}</div>
- {(view==="edition")&&<WorkPanel key="work" goPlay={()=>navigate("play")} selected={selected} choose={id=>{select(id);invalidateMaster();setWorkMessage("");}} work={work} studies={studies} change={changeWork} undo={undo} canUndo={history.length>0} ready={ready} busy={busy} recording={recording} play={run} stop={cancelTransport} replace={replace} position={position} message={workMessage} hasMaster={masterReady} masterInfo={masterInfo} restoring={restoring} studio={masterReady&&master.current&&<Studio hasFX={master.current.work.clips.some(c=>c.settings.some(x=>x.morph.audioFX))} mix={selectMix} hasAir={master.current.work.clips[0].settings.some(x=>!!x.morph.air)} separate={!!master.current.piano} key={master.current.work.clips[0].id+String(master.current.raw.pianoOnly)} id={master.current.work.clips[0].id} raw={master.current.raw} busy={busy} live={live} start={liveListen} stop={cancelTransport} ready={processedReady} clear={()=>{if(master.current)master.current.pcm=null;setProcessedReady(false);setWorkMessage('');}} render={prepareMaster} hear={()=>void listenMaster(false)} save={(f,original)=>void (f==='MP3'?exportMP3(original):f==='Vidéo'?exportVideo(original):exportMaster(original))}/>} encoding={encoding}/>}
+ {(view==="edition")&&<WorkPanel key="work" goPlay={()=>navigate("play")} selected={selected} choose={id=>{select(id);invalidateMaster();setWorkMessage("");}} work={work} studies={studies} change={changeWork} undo={undo} canUndo={history.length>0} ready={ready} busy={busy} recording={recording} play={run} stop={cancelTransport} replace={replace} position={position} message={workMessage} hasMaster={masterReady} masterInfo={masterInfo} restoring={restoring} studio={masterReady&&master.current&&<Studio initialTouch={presenceOn} analysis={master.current.pcm?.analysis} hasFX={master.current.work.clips.some(c=>c.settings.some(x=>x.morph.audioFX))} mix={selectMix} hasAir={master.current.work.clips[0].settings.some(x=>!!x.morph.air)} separate={!!master.current.piano} key={master.current.work.clips[0].id+String(master.current.raw.pianoOnly)} id={master.current.work.clips[0].id} raw={master.current.raw} busy={busy} live={live} start={liveListen} stop={cancelTransport} ready={processedReady} clear={()=>{if(master.current)master.current.pcm=null;setProcessedReady(false);setWorkMessage('');}} render={prepareMaster} hear={()=>void listenMaster(false)} save={(f,original)=>void (f==='MP3'?exportMP3(original):f==='Vidéo'?exportVideo(original):exportMaster(original))}/>} encoding={encoding}/>}
  </div>{!demo&&tabs.some(v=>v===view)&&nav}</dialog>
  </main>;
 }
@@ -755,4 +774,5 @@ createRoot(document.getElementById('root')!).render(<App/>);
 if(!(window as any).PianoAndroid&&import.meta.env.PROD&&'serviceWorker' in navigator){
  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{}));
 }
+
 

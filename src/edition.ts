@@ -1,12 +1,12 @@
 import {openPianoInput} from './usbCapture.ts';
 import {inspectAudio,verifyStereo} from './quality.ts';
 import {delay} from './transport';
-export type PCM={particles?:{time:number;n:number}[];pianoOnly?:boolean;input?:ReturnType<typeof verifyStereo>;rate:number;channels:Float32Array[];frames:number;peak:number};
+export type PCM={analysis?:{lufs:number;tp:number;monoLoss:number};particles?:{time:number;n:number}[];pianoOnly?:boolean;input?:ReturnType<typeof verifyStereo>;rate:number;channels:Float32Array[];frames:number;peak:number};
 export function wav24(pcm:PCM):Blob{
  const n=pcm.channels.length,bytes=pcm.frames*n*3,buffer=new ArrayBuffer(44+bytes),v=new DataView(buffer);
  const tag=(at:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
  tag(0,'RIFF');v.setUint32(4,36+bytes,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,n,true);v.setUint32(24,pcm.rate,true);v.setUint32(28,pcm.rate*n*3,true);v.setUint16(32,n*3,true);v.setUint16(34,24,true);tag(36,'data');v.setUint32(40,bytes,true);
- let pos=44;for(let i=0;i<pcm.frames;i++)for(const ch of pcm.channels){const x=Math.max(-1,Math.min(1,Number.isFinite(ch[i])?ch[i]:0));const a=Math.round(x*(x<0?8388608:8388607));v.setUint8(pos++,a&255);v.setUint8(pos++,(a>>8)&255);v.setUint8(pos++,(a>>16)&255);}
+ let pos=44;for(let i=0;i<pcm.frames;i++)for(const ch of pcm.channels){const x=Math.max(-1,Math.min(1,Number.isFinite(ch[i])?ch[i]:0));const a=Math.max(-8388608,Math.min(8388607,Math.round(x*(x<0?8388608:8388607)+(pcm.analysis?Math.random()-Math.random():0))));v.setUint8(pos++,a&255);v.setUint8(pos++,(a>>8)&255);v.setUint8(pos++,(a>>16)&255);}
  return new Blob([buffer],{type:'audio/wav'});
 }
 export async function listInputs(){if((window as any).usbInputs)return (window as any).usbInputs() as MediaDeviceInfo[];if(!navigator.mediaDevices?.enumerateDevices)throw Error('USB Audio indisponible.');return (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications');}
@@ -53,5 +53,6 @@ export async function captureEdition(id:string,replay:()=>Promise<void>,signal:A
   return {pianoOnly:true,rate:c.sampleRate,channels,frames,peak,input:verifyStereo(channels)};
  }finally{node?.disconnect();source?.disconnect();stream?.getTracks().forEach(t=>t.stop());await c.close().catch(()=>{});}
 }
+
 
 

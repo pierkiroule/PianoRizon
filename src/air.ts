@@ -208,7 +208,8 @@ export async function pianoMix(piano:PCM,events:Event[],withAir:boolean){
   if(!id)throw Error('Fichier d’ambiance manquant.');
   if(!bufferFor(id))await loadSound(new OfflineAudioContext(2,1,piano.rate),id);
  }
- const mix={...piano,pianoOnly:false,channels:piano.channels.map(ch=>ch.slice())};
+ const mix={...piano,pianoOnly:false,channels:[piano.channels[0].slice(),(piano.channels[1]??piano.channels[0]).slice()]};
  await mixAir(mix,events);
  return mix;
 }
+

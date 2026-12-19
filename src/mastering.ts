@@ -1,5 +1,7 @@
+import {room,scoreTouch,masterLevel,type Scene} from './scene.ts'
+import type {Event} from './score.ts'
 import type {PCM} from './edition';
-export type MasterSettings={spatial?:boolean;warmth:number;air:number;space:number;width:number;dynamics:number;level:number};
+export type MasterSettings={scene?:Scene;spatial?:boolean;warmth:number;air:number;space:number;width:number;dynamics:number;level:number};
 export const MASTER_PRESETS:Record<string,MasterSettings>={
  Cristal:{warmth:-1.5,air:3,space:6,width:110,dynamics:12,level:-20},
  Présence:{warmth:.5,air:1,space:3,width:98,dynamics:45,level:-17},
@@ -37,11 +39,11 @@ export function finishMaster(pcm:PCM,s:MasterSettings):PCM{
  return {...pcm,peak:actualPeak};
 }
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw new DOMException('Interrompu','AbortError');};
-export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal):Promise<PCM>{
+export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal,events:Event[]=[]):Promise<PCM>{
  check(signal);
  if(raw.peak>=.9999)throw Error('Capture saturée : baisse le niveau USB du piano puis recapture. Le mastering ne répare pas l’écrêtage.');
  const spatial=raw.channels.length===1&&s.spatial===true;
- const n=spatial||s.space>0?2:raw.channels.length,c=new OfflineAudioContext(n,raw.frames,raw.rate),buffer=c.createBuffer(raw.channels.length,raw.frames,raw.rate);
+ const n=s.scene||spatial||s.space>0?2:raw.channels.length,c=new OfflineAudioContext(n,raw.frames,raw.rate),buffer=c.createBuffer(raw.channels.length,raw.frames,raw.rate);
  raw.channels.forEach((ch,i)=>buffer.copyToChannel(ch,i));
  const src=c.createBufferSource();src.buffer=buffer;
  const low=c.createBiquadFilter();low.type='highpass';low.frequency.value=25;low.Q.value=.707;
@@ -55,10 +57,12 @@ export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal):
   for(let k=0;k<n;k++){const a=impulse.getChannelData(k);for(let i=0;i<a.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const t=i/a.length;a[i]=(seed/2147483648-1)*Math.pow(1-t,4)*(1-Math.exp(-t*100));}}
   const room=c.createConvolver();room.buffer=impulse;const wet=c.createGain();wet.gain.value=s.space/100;air.connect(room).connect(wet).connect(comp);
  }
+ if(s.scene){room(c,air,comp,s.scene);scoreTouch(c,comp,s.scene,events)}
  if(spatial)stereoField(c,air,comp);
  comp.connect(c.destination);src.start();
  const out=await c.startRendering();check(signal);
- return finishMaster({rate:out.sampleRate,frames:out.length,channels:Array.from({length:n},(_,i)=>out.getChannelData(i)),peak:0},s);
+ const result=finishMaster({rate:out.sampleRate,frames:out.length,channels:Array.from({length:n},(_,i)=>out.getChannelData(i)),peak:0},s);
+ return s.scene?masterLevel(result,signal):result;
 }
 // Output-only preview. No microphone, USB input, MIDI scheduling or capture graph.
 export async function previewPCM(pcm:PCM,signal:AbortSignal,progress:(ms:number)=>void,onStart:()=>void):Promise<void>{
@@ -90,3 +94,4 @@ export function stereoField(c:BaseAudioContext,src:AudioNode,destination:AudioNo
  }
  const amount=c.createGain();join.connect(amount).connect(destination);return amount;
 }
+
