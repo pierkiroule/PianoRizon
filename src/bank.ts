@@ -1,4 +1,3 @@
-import {materialGain,measureMaterial} from './sourceLevel.ts'
 export const VIVARIUM=17
 export const HOME=7,KEYS=504,PEDALS=1536,MECHANICS=KEYS|PEDALS,ALL=HOME|MECHANICS
 export const selection=(m:unknown)=>typeof m==='number'&&Number.isInteger(m)&&m>0&&m<=ALL?m:MECHANICS
@@ -58,8 +57,7 @@ export class Habitat{
   const c=bus.context,src=c.createBufferSource(),g=c.createGain(),p=c.createStereoPanner(),filter=c.createBiquadFilter()
   const k=this.index,rate=.55+.12*(k%4),length=Math.min(b.duration,.12+.07*(k%4))
   const offset=Math.max(0,b.duration-length)*((k*0.61803398875)%1)
-  const mtr=typeof b.getChannelData==='function'?measureMaterial(b,Math.floor(offset*b.sampleRate),Math.ceil(length*b.sampleRate)):null
-  const duration=length/rate,amp=.065*(.35+.65*v/127)*(mtr?materialGain(mtr.rms,mtr.peak,.18):1)
+  const duration=length/rate,amp=.065*(.35+.65*v/127)
   src.buffer=b;src.playbackRate.value=rate
   filter.type='lowpass';filter.frequency.value=1800+v*22
   p.pan.value=Math.sin(k*2.399)*.82
@@ -92,4 +90,3 @@ export class Habitat{
   this.play(bus,down?9:10,t,.14,0)
  }
 }
-

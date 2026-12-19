@@ -42,7 +42,7 @@ const check=(signal:AbortSignal)=>{if(signal.aborted)throw new DOMException('Int
 export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal,events:Event[]=[]):Promise<PCM>{
  check(signal);
  if(raw.peak>=.9999)throw Error('Capture saturée : baisse le niveau USB du piano puis recapture. Le mastering ne répare pas l’écrêtage.');
- const spatial=s.spatial===true;
+ const spatial=raw.channels.length===1&&s.spatial===true;
  const n=s.scene||spatial||s.space>0?2:raw.channels.length,c=new OfflineAudioContext(n,raw.frames,raw.rate),buffer=c.createBuffer(raw.channels.length,raw.frames,raw.rate);
  raw.channels.forEach((ch,i)=>buffer.copyToChannel(ch,i));
  const src=c.createBufferSource();src.buffer=buffer;
@@ -65,13 +65,11 @@ export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal,e
  return s.scene?masterLevel(result,signal):result;
 }
 // Output-only preview. No microphone, USB input, MIDI scheduling or capture graph.
-export async function previewPCM(pcm:PCM,signal:AbortSignal,progress:(ms:number)=>void,onStart:()=>void,segment?:{start:number;seconds:number}):Promise<void>{
+export async function previewPCM(pcm:PCM,signal:AbortSignal,progress:(ms:number)=>void,onStart:()=>void):Promise<void>{
  check(signal);const c=new AudioContext({latencyHint:'playback'});let src:AudioBufferSourceNode|null=null;let timer=0;
  try{
-  await c.resume();check(signal);const offset=segment?Math.max(0,Math.min(pcm.frames-1,Math.floor(segment.start*pcm.rate))):0;
-  const frames=segment?Math.max(1,Math.min(pcm.frames-offset,Math.ceil(segment.seconds*pcm.rate))):pcm.frames;
-  const b=c.createBuffer(pcm.channels.length,frames,pcm.rate);
-  pcm.channels.forEach((ch,i)=>b.copyToChannel(ch.subarray(offset,offset+frames),i));src=c.createBufferSource();src.buffer=b;
+  await c.resume();check(signal);const b=c.createBuffer(pcm.channels.length,pcm.frames,pcm.rate);
+  pcm.channels.forEach((ch,i)=>b.copyToChannel(ch,i));src=c.createBufferSource();src.buffer=b;
   const gain=c.createGain();gain.gain.value=.65;src.connect(gain).connect(c.destination);
   await new Promise<void>((resolve,reject)=>{
    const stop=()=>{try{src?.stop();}catch{};reject(new DOMException('Interrompu','AbortError'));};
@@ -96,5 +94,4 @@ export function stereoField(c:BaseAudioContext,src:AudioNode,destination:AudioNo
  }
  const amount=c.createGain();join.connect(amount).connect(destination);return amount;
 }
-
 
