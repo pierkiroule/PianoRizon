@@ -7,6 +7,7 @@ const tails=[.64,1.3,1.45,.84,1.6,.65,2.1,1.3,1.65,.48,1.7,.84]
 export class Resonator {
  constructor(rate){
   this.rate=rate
+  this.reference=440
   this.voices=[]
   this.depth=this.target=this.patch=0
   this.pedal=false
@@ -16,6 +17,7 @@ export class Resonator {
  }
  message(e){
   const a=this.voices
+  if(e.kind==='tuning'){if(Number.isFinite(e.hz))this.reference=Math.max(415,Math.min(466,e.hz));return}
   if(e.kind==='reset'){this.enabled=false;a.length=0;this.pedal=false;this.depth=this.target=0;return}
   if(e.kind==='setting'){this.patch=e.patch;this.enabled=e.patch!=null;this.target=.38*Math.sqrt(Math.min(1,Math.max(0,e.mix)));return}
   if(e.kind==='pedal'){this.pedal=e.on;return}
@@ -23,7 +25,7 @@ export class Resonator {
   if(e.kind==='off'){for(const x of a)if(x.n===e.n)x.down=false;return}
   if(e.kind!=='on'||!this.enabled||e.n<21||e.n>108)return
   const n=e.n,k=this.patch,v=Math.max(.01,Math.min(1,e.v/127))
-  const f=440*2**((n-69)/12),pan=.29*Math.sin(n*2.39)+.18*(n-60)/48
+  const f=this.reference*2**((n-69)/12),pan=.29*Math.sin(n*2.39)+.18*(n-60)/48
   for(const x of a){
    if(x.n===n){x.down=false;x.stolen=true}
    else if(!x.stolen&&[0,5,7].includes(Math.abs(x.n-n)%12))x.bloom=Math.min(.15,x.bloom+.055*v)
