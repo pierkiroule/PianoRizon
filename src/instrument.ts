@@ -6,6 +6,7 @@ import {pianoMix} from './air'
 import {renderMaster,MASTER_PRESETS} from './mastering'
 
 import {keyPan} from './performance'
+import {responsePlan,octaveNote} from './horizons'
 type Zone={lo:number;hi:number;root:number;start:number;end:number;buffer:AudioBuffer}
 let bank:Promise<Zone[]>|undefined
 export function preparePiano(c:BaseAudioContext){
@@ -25,9 +26,12 @@ export class ResonantPiano {
   private voices=new Map<number,Voice>()
   private sustained=new Set<Voice>()
   private pedal=false
+  private last=-Infinity
+  private density=0
+  private responses=new Set<{osc:OscillatorNode;gain:GainNode;started:number}>()
   private room:GainNode
   private output:GainNode
-  constructor(private c:BaseAudioContext, private zones:Zone[]=[], private full=false){
+  constructor(private c:BaseAudioContext, private zones:Zone[]=[], private full=false,private resonance=true){
     this.output=c.createGain();this.output.gain.value=.65
     this.output.connect(c.destination)
     const ir=c.createBuffer(2,Math.round(c.sampleRate*2.7),c.sampleRate),verb=c.createConvolver()
@@ -55,30 +59,40 @@ export class ResonantPiano {
       src.onended=()=>{src.disconnect();tone.disconnect();g.disconnect();pan.disconnect();wet.disconnect();this.sustained.delete(voice);if(this.voices.get(n)===voice)this.voices.delete(n)}
       this.voices.set(n,voice)
     }
+    if(!this.resonance)return
     const amount=mix*(m.presence??.65)
     if(amount<.015)return
-    const osc=this.c.createOscillator(),g=this.c.createGain(),pan=this.c.createStereoPanner()
-    const offset=m.octave&&m.octave<0?-12:12
-    osc.frequency.value=440*2**((Math.max(21,Math.min(108,n+offset))-69)/12)
-    pan.pan.value=keyPan(n,.8)
-    const len=.55+2.2*m.reverb/127
-    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.024*amount*(v/127)**.9,t+.07);g.gain.exponentialRampToValueAtTime(.00001,t+len)
-    osc.connect(g).connect(pan).connect(this.room);osc.start(t);osc.stop(t+len+.03)
-    osc.onended=()=>{osc.disconnect();g.disconnect();pan.disconnect()}
+    const gap=t-this.last;this.last=t;this.density=this.density*Math.exp(-gap/.6)+1
+    for(const reply of responsePlan(m.horizonKind,n,v,gap,this.density,m.reverb,m.octave)){
+      const osc=this.c.createOscillator(),g=this.c.createGain(),pan=this.c.createStereoPanner()
+      const start=t+reply.delay,len=Math.max(reply.length,reply.attack+.12)
+      const target=octaveNote(n,reply.offset)
+      osc.type=reply.type;osc.frequency.value=440*2**((target-69)/12)
+      pan.pan.value=Math.max(-.85,Math.min(.85,keyPan(n,.8)+reply.side))
+      g.gain.setValueAtTime(0,start)
+      g.gain.linearRampToValueAtTime(Math.max(.00002,reply.gain*amount*(v/127)**.8),start+reply.attack)
+      g.gain.exponentialRampToValueAtTime(.00001,start+len)
+      osc.connect(g).connect(pan).connect(this.room)
+      const voice={osc,gain:g,started:start};this.responses.add(voice)
+      osc.start(start);osc.stop(start+len+.03)
+      osc.onended=()=>{this.responses.delete(voice);osc.disconnect();g.disconnect();pan.disconnect()}
+    }
   }
   off(n:number,t:number,force=false){const voice=this.voices.get(n);if(!voice)return;voice.held=false;this.voices.delete(n);if(this.pedal&&!force)this.sustained.add(voice);else voice.release(t)}
   sustain(on:boolean,t:number){this.pedal=on;if(!on){for(const voice of this.sustained)voice.release(t);this.sustained.clear()}}
-  reset(t=this.c.currentTime){this.sustain(false,t);for(const n of this.voices.keys())this.off(n,t,true)}
+  reset(t=this.c.currentTime){this.sustain(false,t);for(const n of this.voices.keys())this.off(n,t,true);this.last=-Infinity;this.density=0;if(!this.full&&this.c instanceof AudioContext){for(const r of this.responses){try{r.gain.gain.cancelScheduledValues(t);r.gain.gain.setTargetAtTime(0,t,.015);r.osc.stop(Math.max(t+.06,r.started+.01))}catch{}}}}
   dispose(){this.reset();this.output.disconnect()}
 }
-export async function renderTake(clip:Clip,signal:AbortSignal){
+// Render piano and resonances independently on the same timeline; the studio
+// can balance these plus the atmosphere without changing the performance.
+export async function renderPianoLayer(clip:Clip,signal:AbortSignal,full:boolean,resonance:boolean,rate=48000,frames=Math.ceil((clip.duration/1000+3.8)*rate)):Promise<PCM>{
   signal.throwIfAborted()
-  const rate=48000,frames=Math.ceil((clip.duration/1000+3.8)*rate)
-  const c=new OfflineAudioContext(2,frames,rate),zones=await preparePiano(c)
-  const piano=new ResonantPiano(c,zones,true),events=sequence([clip])
+  const c=new OfflineAudioContext(2,frames,rate),zones=full?await preparePiano(c):[]
+  const piano=new ResonantPiano(c,zones,full,resonance),events=sequence([clip])
   let m=clip.settings[0].morph,mix=clip.settings[0].mix
   for(const e of events){
     const t=.2+e.t/1000
+    if(t>=frames/rate)break
     if(e.kind==='setting'){m=e.morph;mix=e.mix}
     if(e.kind==='on')piano.on(e.n,e.v,t,m,mix)
     if(e.kind==='off')piano.off(e.n,t)
@@ -89,7 +103,10 @@ export async function renderTake(clip:Clip,signal:AbortSignal){
   const channels=[b.getChannelData(0),b.getChannelData(1)];let peak=0
   for(const ch of channels)for(const x of ch)peak=Math.max(peak,Math.abs(x))
   if(peak>.9){for(const ch of channels)for(let i=0;i<ch.length;i++)ch[i]*=.9/peak;peak=.9}
-  const raw:PCM={channels,rate,frames,peak,pianoOnly:true}
-  const composite=await pianoMix(raw,events,true);signal.throwIfAborted()
-  return renderMaster(composite,MASTER_PRESETS.Naturel,signal,events)
+  return {channels,rate,frames,peak,pianoOnly:full&&!resonance}
+}
+export async function renderTake(clip:Clip,signal:AbortSignal){
+  const raw=await renderPianoLayer(clip,signal,true,true)
+  const composite=await pianoMix(raw,sequence([clip]),true);signal.throwIfAborted()
+  return renderMaster(composite,MASTER_PRESETS.Naturel,signal,sequence([clip]))
 }

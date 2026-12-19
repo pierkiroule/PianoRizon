@@ -1,3 +1,4 @@
+import {materialGain,measureMaterial} from './sourceLevel.ts'
 import {VIVARIUM,Habitat,selection,prepareBank} from './bank.ts'
 import {Justesse,Shelter} from './justesse.ts'
 import {airVolume,airCeiling} from './airLevel.ts';
@@ -43,6 +44,7 @@ function sample(c:BaseAudioContext,k:number){
  return b;
 }
 const seamless=new WeakMap<AudioBuffer,AudioBuffer>();
+const loopGain=new WeakMap<AudioBuffer,number>();
 function loopBuffer(c:BaseAudioContext,b:AudioBuffer){
  const cached=seamless.get(b);if(cached)return cached;
  const fade=Math.min(Math.floor(b.sampleRate*.16),Math.floor(b.length/4));
@@ -97,6 +99,7 @@ class Layer{
     if(!b){
      b=this.ctx.createBuffer(1,88200,22050);
      b.getChannelData(0).set(texture(kind,(m.seed??2147)+seed%5,wear));
+     const mtr=measureMaterial(b),gain=materialGain(mtr.rms,mtr.peak,.13);const a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]*=gain;
      if(this.cache.size>=16)this.cache.delete(this.cache.keys().next().value!);
      this.cache.set(key,b);
     }
@@ -126,8 +129,9 @@ class Layer{
      for(const x of scores){if(this.seeds.every(y=>Math.abs(y-x.at)>.35))this.seeds.push(x.at);if(this.seeds.length>=24)break;}
    }
    if(!this.seeds.length&&b.duration>.02)this.seeds.push(0);
-   if(!this.seeds.length||t-this.lastGrain<.65)return;
+   if(!this.seeds.length)return;
    this.density=this.density*Math.exp(-(t-this.lastHit)/.75)+.45+v/150;this.lastHit=t;
+   if(t-this.lastGrain<.42)return;
    if(this.density>2.8)return;
    this.lastGrain=t;
    const k=++this.serial,at=this.seeds[k%this.seeds.length],rate=.65+(k%5)*.09;
@@ -135,7 +139,8 @@ class Layer{
    const dur=length/rate,src=this.ctx.createBufferSource(),g=this.ctx.createGain(),pan=this.ctx.createStereoPanner(),filter=this.ctx.createBiquadFilter();
    src.buffer=b;src.playbackRate.value=rate;filter.type='lowpass';filter.frequency.value=1200+v*22;
    pan.pan.value=Math.sin(k*2.399+n*.02)*.8;
-   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.32*(.4+v/127),t+dur*.25);g.gain.linearRampToValueAtTime(0,t+dur);
+   g.gain.setValueAtTime(0,t);const mtr=measureMaterial(b,Math.floor(at*b.sampleRate),Math.ceil(length*b.sampleRate));
+   g.gain.linearRampToValueAtTime(.32*(.4+v/127)*materialGain(mtr.rms,mtr.peak,.14),t+dur*.25);g.gain.linearRampToValueAtTime(0,t+dur);
    src.connect(filter).connect(g).connect(pan).connect(this.bus);
    src.onended=()=>{src.disconnect();filter.disconnect();g.disconnect();pan.disconnect()};src.start(t,at,length);
  }
@@ -176,7 +181,7 @@ class Layer{
    const b=bufferFor(this.fileId);
    if(!b||this.loop||this.grain?.autoAir)return;
    const source=this.ctx.createBufferSource(),g=this.ctx.createGain();
-   source.buffer=loopBuffer(this.ctx,b);source.loop=true;source.connect(g).connect(this.bus);source.start(t);
+   source.buffer=loopBuffer(this.ctx,b);source.loop=true;let gain=loopGain.get(b);if(gain===undefined){const m=measureMaterial(b);gain=materialGain(m.rms,m.peak,.15);loopGain.set(b,gain)}g.gain.value=gain;source.connect(g).connect(this.bus);source.start(t);
    this.started=t;this.loop=source;this.duck=g;
  }
  hit(n:number,v:number,t:number){

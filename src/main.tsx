@@ -1,18 +1,20 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ALL,stageOrder,normalizeMorph,type Morph} from './morph'
+import {ALL,normalizeMorph,type Morph} from './morph'
+import {HORIZONS} from './horizons'
 import {normalizeStudy,readPreset,type Study} from './collection'
 import {Take,cleanWork,emptyWork,type Clip,type Work} from './score'
 import {airNote,airRelease,airPedal,configureAir,isolatedCapture,padContext,pickSound,silence,startFileLoop,unlock} from './air'
 import {listSounds,type Sound} from './sounds'
-import {ResonantPiano,renderTake} from './instrument'
+import {ResonantPiano} from './instrument'
 import {pianoEvent} from './performance'
 import {prepareBank,VIVARIUM} from './bank'
 import {archive} from './studio'
 import {wav24,download,type PCM} from './edition'
-import {renderMaster,MASTER_PRESETS,previewPCM} from './mastering'
-import {pianoMix} from './air'
-import {sequence} from './score'
+import {previewPCM} from './mastering'
+import {studioSource,studioVariant,type StudioSource} from './studioRender'
+import {studioModes,previewWindow,type StudioMode} from './studioMix'
+import {nativeStudioCapture} from './studioCapture'
 import './simple.css'
 
 type Page='Impro'|'Labo'|'Studio'
@@ -20,11 +22,13 @@ const read=(key:string)=>{try{return JSON.parse(localStorage.getItem(key)||'null
 const write=(key:string,value:unknown)=>localStorage.setItem(key,JSON.stringify(value))
 const savedInstrument=read('po-instrument')
 const shared=readPreset(location.hash)
-const defaultHorizon=(m:Morph):Morph=>({...m,air:m.air??(m.id==='felt'?0:5+(ALL.findIndex(x=>x.id===m.id)%12+12)%12),airLevel:m.airLevel??.27,autoAir:true})
-const featured=[...stageOrder(0),...stageOrder(12),...stageOrder(24)].map(i=>ALL[i])
-const base=ALL.find(m=>m.id===(shared?.morph.id??savedInstrument?.id))??featured[0]??ALL[0]
-const restored=shared?.morph??normalizeMorph(defaultHorizon(base),{...(read('pianorizon-morph-v2')?.[base.id]??{}),...savedInstrument,...savedInstrument?.custom})
-const initial=typeof restored.air==='number'?restored:defaultHorizon(restored)
+const featured=HORIZONS
+const base=ALL.find(m=>m.id===(shared?.morph.id??savedInstrument?.id))??featured[0]
+const factory=featured.find(m=>m.id===base.id)??featured[0]
+const oldStudy=read('morphopiano-studies-v1')
+const personal=Array.isArray(oldStudy)&&oldStudy.some(x=>x?.name===savedInstrument?.custom?.name&&x?.morph?.id===base.id)
+const preserve=!!savedInstrument?.custom&&(personal||savedInstrument.custom.air===4||savedInstrument.custom.horizonKind)
+const initial=shared?.morph??(preserve?normalizeMorph(base,savedInstrument.custom):factory)
 function studiesFromDisk():Study[]{const a=read('morphopiano-studies-v1');return Array.isArray(a)?a.map(normalizeStudy).filter((x):x is Study=>!!x):[]}
 const caption=(c:Clip)=>Math.round(c.duration/1000)+' s'
 const err=(e:unknown)=>e instanceof Error?e.message:String(e)
@@ -37,7 +41,9 @@ function App(){
  const [status,setStatus]=useState(''),[connection,setConnection]=useState(''),[connecting,setConnecting]=useState(false)
  const [activity,setActivity]=useState(0),[name,setName]=useState(''),[expert,setExpert]=useState(false)
  const [capture,setCapture]=useState(false),[readyAudio,setReadyAudio]=useState(false)
- const [devices,setDevices]=useState<MIDIInput[]>([]),[master,setMaster]=useState<{id:string;pcm:PCM}|null>(null)
+ const [devices,setDevices]=useState<MIDIInput[]>([]),[master,setMaster]=useState<{id:string;mode:StudioMode;pcm:PCM}|null>(null)
+ const [studioMode,setStudioMode]=useState<StudioMode>('Horizon'),[sourceKind,setSourceKind]=useState(''),[progress,setProgress]=useState(0)
+ const sourceRef=useRef<StudioSource|null>(null),midiChannel=useRef(0)
  const [listening,setListening]=useState(false)
  const input=useRef<MIDIInput|null>(null),access=useRef<MIDIAccess|null>(null),engine=useRef<ResonantPiano|null>(null)
  const state=useRef({horizon,mix,work,recording,busy,capture});state.current={horizon,mix,work,recording,busy,capture}
@@ -75,7 +81,7 @@ function App(){
    if(m.air===4&&m.soundId){await activate();await pickSound(m.soundId)}
    if(m.air===VIVARIUM){await activate();await prepareBank(padContext()!)}
    if(version!==soundRequest.current)return
-   switching.current=false;silence();setExpert(false);setMix(x);state.current.mix=x;apply(m)
+   switching.current=false;silence();engine.current?.reset();setExpert(false);setMix(x);state.current.mix=x;apply(m)
   }catch(e){tell(err(e))}
   finally{switching.current=false}
  }
@@ -88,7 +94,7 @@ function App(){
   if(!c){tell('Aucune note enregistrée.');return}
   const next={...state.current.work,clips:[...state.current.work.clips,c]}
   try{write('morphopiano-work-v1',next)}catch{tell('Stockage plein. Exporte cette prise avant de fermer.')}
-  setWork(next);state.current.work=next;select(c.id);setMaster(null);silence();setPage('Studio')
+  setWork(next);state.current.work=next;select(c.id);setMaster(null);sourceRef.current=null;setSourceKind('');silence();setPage('Studio')
  }
  function resetKeys(){stopGesture();for(const n of held.current){take.current?.off(n,performance.now());airRelease(n)}held.current.clear();sustain.current=false;take.current?.pedal(false,performance.now());airPedal(false);engine.current?.reset()}
  action.current=(e)=>{
@@ -115,7 +121,7 @@ function App(){
   if(input.current===port)return
   if(input.current){input.current.onmidimessage=null;void input.current.close()}
   resetKeys();await port.open();if(port.state==='disconnected')return
-  input.current=port;port.onmidimessage=e=>{if(e.data)action.current(pianoEvent(e.data))}
+  input.current=port;port.onmidimessage=e=>{if(e.data){if((e.data[0]&240)===144&&e.data[2]>0&&!controller.current)midiChannel.current=e.data[0]&15;action.current(pianoEvent(e.data))}}
   setConnection(port.name||'Piano connecté');tell('')
  }
  function refresh(a:MIDIAccess){
@@ -181,30 +187,37 @@ function App(){
   catch{tell('Stockage indisponible.')}
  }
  async function getMaster(c:Clip,signal:AbortSignal){
-  if(master?.id===c.id)return master.pcm
-  const original=await archive(c.id).catch(()=>undefined)
-  let pcm:PCM
-  if(original){
-   const raw=original.pianoOnly?await pianoMix(original,sequence([c]),true):original
-   const stereo=raw.channels.length===1?{...raw,channels:[raw.channels[0].slice(),raw.channels[0].slice()]}:raw
-   pcm=await renderMaster(stereo,{...MASTER_PRESETS.Naturel,space:raw.channels.length===1?10:0},signal)
-  }else pcm=await renderTake(c,signal)
-  signal.throwIfAborted();setMaster({id:c.id,pcm});return pcm
+  if(master?.id===c.id&&master.mode===studioMode)return master.pcm
+  if(sourceRef.current?.id!==c.id){
+   let original=await archive(c.id).catch(()=>undefined)
+   // New recordings keep MIDI as the portable fallback. Capture real audio only
+   // from an unambiguous matched USB device with all app output suspended.
+   if(!original&&input.current)try{
+    original=await nativeStudioCapture(c,input.current,access.current,midiChannel.current,signal,tell)
+    if(original)await archive(c.id,original).catch(()=>{})
+   }catch(e){if(signal.aborted)throw e;tell('Audio du piano indisponible · rendu avec le piano de studio.')}
+   signal.throwIfAborted()
+   sourceRef.current=await studioSource(c,original,signal)
+   setSourceKind(sourceRef.current.kind)
+  }
+  tell('Équilibre du piano et du paysage…')
+  const pcm=await studioVariant(sourceRef.current,c,studioMode,signal)
+  signal.throwIfAborted();setMaster({id:c.id,mode:studioMode,pcm});return pcm
  }
- async function studio(play:boolean){
+ async function studio(play:boolean,full=false){
   if(!clip||controller.current)return
-  const ctrl=new AbortController();controller.current=ctrl;setBusy(true);setListening(play);tell('Préparation du rendu stéréo…');resetKeys();silence()
+  const ctrl=new AbortController();controller.current=ctrl;setBusy(true);setListening(play);setProgress(0);tell('Préparation du rendu stéréo…');resetKeys();silence()
   try{
    const pcm=await getMaster(clip,ctrl.signal);ctrl.signal.throwIfAborted()
-   if(play){tell('Écoute de ton improvisation');await previewPCM(pcm,ctrl.signal,()=>{},()=>{})}
-   else{download(wav24(pcm),clip.name.replace(/[^\p{L}\p{N} -]/gu,'')+'.wav');tell('WAV stéréo 24 bits exporté.')}
+   if(play){const window=full?undefined:previewWindow(clip.duration,clip.notes);tell('Écoute · '+studioMode);await previewPCM(pcm,ctrl.signal,ms=>setProgress(ms/((window?.seconds??pcm.frames/pcm.rate)*1000)),()=>{},window)}
+   else{download(wav24(pcm),clip.name.replace(/[^\p{L}\p{N} -]/gu,'')+' - '+studioMode+'.wav');tell('WAV stéréo 24 bits exporté.')}
    if(play)tell('')
-  }catch(e){tell(ctrl.signal.aborted?'Arrêté.':err(e))}finally{controller.current=null;setBusy(false);setListening(false)}
+  }catch(e){tell(ctrl.signal.aborted?'Arrêté.':err(e))}finally{controller.current=null;setBusy(false);setListening(false);setProgress(0)}
  }
  function remove(c:Clip){
   if(!confirm('Supprimer cette improvisation ?'))return
   const next={...work,clips:work.clips.filter(x=>x.id!==c.id)}
-  try{write('morphopiano-work-v1',next);setWork(next);setMaster(null);select('');void archive(c.id,null).catch(()=>{})}catch{tell('Suppression impossible.')}
+  try{write('morphopiano-work-v1',next);setWork(next);setMaster(null);sourceRef.current=null;setSourceKind('');select('');void archive(c.id,null).catch(()=>{})}catch{tell('Suppression impossible.')}
  }
  useEffect(()=>{
   let active=true
@@ -217,9 +230,9 @@ function App(){
  },[])
  useEffect(()=>{listSounds().then(setSounds).catch(()=>{});return()=>{mic.current?.getTracks().forEach(t=>t.stop());controller.current?.abort();clearTimeout(timeout.current);stopGesture();input.current?.close();if(access.current)access.current.onstatechange=null;engine.current?.dispose();silence()}},[])
  useEffect(()=>{try{write('po-instrument',{id:horizon.id,custom:horizon,mix,air:horizon.air,airLevel:horizon.airLevel,soundId:horizon.soundId})}catch{}},[horizon,mix])
- useEffect(()=>{const hidden=()=>{if(document.hidden){resetKeys();if(take.current)finish();silence()}else if(initialAudio.current&&!state.current.busy)updateSound(state.current.horizon)};document.addEventListener('visibilitychange',hidden);return()=>document.removeEventListener('visibilitychange',hidden)},[])
+ useEffect(()=>{const hidden=()=>{if(document.hidden){controller.current?.abort();resetKeys();if(take.current)finish();silence()}else if(initialAudio.current&&!state.current.busy)updateSound(state.current.horizon)};document.addEventListener('visibilitychange',hidden);return()=>document.removeEventListener('visibilitychange',hidden)},[])
  const blocked=busy||capture
- const options=[...featured.map(m=>({key:m.id,label:m.name,m:defaultHorizon(m),mix})),...studies.map(s=>({key:s.id,label:s.name,m:s.morph,mix:s.mix}))]
+ const options=[...featured.map(m=>({key:m.id,label:m.name,m,mix})),...studies.map(s=>({key:s.id,label:s.name,m:s.morph,mix:s.mix}))]
  const chosen=studies.find(s=>s.name===horizon.name&&s.morph.id===horizon.id)?.id??horizon.id
  const step=(d:number)=>{const i=options.findIndex(o=>o.key===chosen),next=options[(Math.max(0,i)+d+options.length)%options.length];void choose(next.m,next.mix)}
  const switchPage=(p:Page)=>{if(blocked)return;if(recording&&p!=='Impro'){finish();if(p!=='Studio')setPage(p)}else setPage(p);tell('');if(p==='Studio')silence();else if(readyAudio)updateSound(horizon)}
@@ -236,18 +249,22 @@ function App(){
    <button className="subtle" disabled={blocked} onClick={()=>setExpert(!expert)}>{expert?'Fermer les réglages':'Personnaliser'}</button>
    {expert&&<div className="expert"><label>Chaleur<input type="range" min="0" max="127" value={127-horizon.brightness} onChange={e=>apply({...horizon,brightness:127-+e.target.value})}/></label><label>Résonance<input type="range" min="0" max="127" value={horizon.reverb} onChange={e=>apply({...horizon,reverb:+e.target.value})}/></label><label>Volume du paysage<input type="range" min="0" max="1" step=".01" value={horizon.airLevel??.35} onChange={e=>apply({...horizon,airLevel:+e.target.value})}/></label><button onClick={keep}>Conserver cet horizon</button></div>}
   </section>}
-  {page==='Labo'&&<section className="lab"><h1>Créer un horizon</h1><label>Couleur du piano<select value={horizon.id} disabled={blocked} onChange={e=>{const m=ALL.find(x=>x.id===e.target.value);if(m)apply({...m,air:horizon.air,airLevel:horizon.airLevel,soundId:horizon.soundId,autoAir:horizon.autoAir})}}>{ALL.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+  {page==='Labo'&&<section className="lab"><h1>Créer un horizon</h1><label>Couleur du piano<select value={horizon.id} disabled={blocked} onChange={e=>{const m=featured.find(x=>x.id===e.target.value);if(m)void choose(horizon.air===4?{...m,air:4,airLevel:horizon.airLevel,soundId:horizon.soundId,autoAir:horizon.autoAir}:m)}}>{!featured.some(m=>m.id===horizon.id)&&<option value={horizon.id}>{horizon.name}</option>}{featured.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
    <div className="landscape"><span className="landscape-mark">∿</span><strong>{landscape&&horizon.air===4?landscape.name:'Un paysage sonore'}</strong><div className="actions"><button disabled={blocked} onClick={()=>file.current?.click()}>Importer</button><button disabled={blocked} onClick={()=>void captureLandscape()}>{capture?'Capture…':'Capturer'}</button></div><input hidden type="file" ref={file} accept="audio/*,.wav,.mp3,.m4a,.flac,.webm" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void importSound(f)}}/>{sounds.length>0&&<select aria-label="Paysages enregistrés" value={landscape?.id??''} disabled={blocked} onChange={e=>void importSound(undefined,e.target.value)}><option value="" disabled>Mes paysages</option>{sounds.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>}</div>
    <div className="modes"><button aria-pressed={horizon.air===4&&!horizon.autoAir} disabled={blocked||!landscape} onClick={()=>{void activate().then(()=>apply({...horizon,air:4,autoAir:false})).catch(e=>tell(err(e)))}}><strong>Ambiance infinie</strong><small>Un paysage en continu.</small></button><button aria-pressed={horizon.air===4&&!!horizon.autoAir} disabled={blocked||!landscape} onClick={()=>{void activate().then(()=>apply({...horizon,air:4,autoAir:true})).catch(e=>tell(err(e)))}}><strong>Milieu vivant</strong><small>Des grains éveillés par ton jeu.</small></button></div>
    <input aria-label="Nom de l’horizon" placeholder="Nom de ton horizon" maxLength={40} value={name} onChange={e=>setName(e.target.value)}/>
    <button className="primary" disabled={blocked} onClick={()=>{setPage('Impro');void activate().then(()=>updateSound(horizon)).catch(e=>tell(err(e)))}}>Jouer cet horizon</button><button className="subtle" disabled={blocked} onClick={keep}>Conserver dans mes horizons</button>
   </section>}
   {page==='Studio'&&<section className="studio"><h1>Mes improvisations</h1>{work.clips.length===0?<div className="empty"><p>Ta prochaine improvisation commence au piano.</p><button className="primary" onClick={()=>switchPage('Impro')}>Jouer</button></div>:<>
-   <div className="takes">{[...work.clips].reverse().map(c=><button key={c.id} disabled={blocked} aria-pressed={clip?.id===c.id} onClick={()=>{select(c.id);setMaster(null);tell('')}}><span>{c.name}</span><small>{caption(c)}</small></button>)}</div>
-   <div className="studio-actions"><button disabled={blocked&&!listening} onClick={()=>listening?controller.current?.abort():void studio(true)}>{listening?'Arrêter':'Écouter'}</button><button className="primary" disabled={blocked} onClick={()=>void studio(false)}>Exporter · WAV stéréo</button></div><small>48 kHz · 24 bits pour les nouvelles prises. Piano de studio et paysage, équilibrés automatiquement.</small>{busy&&!listening&&<button className="subtle" onClick={()=>controller.current?.abort()}>Annuler</button>}<button className="subtle" disabled={blocked||!clip} onClick={()=>clip&&remove(clip)}>Supprimer cette prise</button>
+   <div className="takes">{[...work.clips].reverse().map(c=><button key={c.id} disabled={blocked} aria-pressed={clip?.id===c.id} onClick={()=>{select(c.id);setMaster(null);sourceRef.current=null;setSourceKind('');tell('')}}><span>{c.name}</span><small>{caption(c)}</small></button>)}</div>
+   <div className="studio-modes" aria-label="Rendu">{studioModes.map(m=><button key={m} disabled={blocked} aria-pressed={studioMode===m} onClick={()=>{setStudioMode(m);setMaster(null)}}>{m}</button>)}</div>
+   <small>{studioMode==='Naturel'?'Piano seul':studioMode==='Horizon'?'Piano et milieu sonore':'Piano et milieu, espace et profondeur renforcés'}{sourceKind?' · '+sourceKind:''}</small>
+   {listening&&<progress value={progress} max={1} aria-label="Progression de l’écoute"/>}
+   <div className="studio-actions"><button disabled={blocked&&!listening} onClick={()=>listening?controller.current?.abort():void studio(true)}>{listening?'Arrêter':'Préécouter'}</button><button className="primary" disabled={blocked} onClick={()=>void studio(false)}>Exporter · WAV stéréo</button></div>{clip&&clip.duration>15000&&<button className="subtle" disabled={blocked} onClick={()=>void studio(true,true)}>Écouter toute la prise</button>}<small>WAV 48 kHz · 24 bits · mastering et contrôle stéréo automatiques.{master?.id===clip?.id&&master.mode===studioMode&&master.pcm.analysis?' · Rendu prêt':''}</small>{busy&&!listening&&<button className="subtle" onClick={()=>controller.current?.abort()}>Annuler</button>}<button className="subtle" disabled={blocked||!clip} onClick={()=>clip&&remove(clip)}>Supprimer cette prise</button>
   </>}</section>}
   {status&&<p className="status" role="status">{status}</p>}
  </main>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
 if(!(window as any).PianoAndroid&&import.meta.env.PROD&&'serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{}))
+

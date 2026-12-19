@@ -1,16 +1,18 @@
 # pianOrizon•°
 
-Un piano numérique, un paysage sonore, trois espaces.
+Un piano numérique, huit horizons, trois espaces.
 
-- **Impro** : choisir un horizon, doser sa présence, improviser et conserver une prise. La pédale centrale (CC66, si disponible) fait évoluer la présence.
-- **Labo** : choisir une couleur de piano, importer un son ou capturer dix secondes au microphone. Le paysage devient une boucle avec transition adoucie ou un milieu de grains réactifs. Les horizons personnels restent sur l'appareil.
-- **Studio** : écouter ou exporter les prises en WAV stéréo 24 bits. Le rendu des nouvelles prises utilise le piano échantillonné KW, une image gauche/droite par registre, les résonances et le paysage, puis un mastering automatique.
+- **Impro** : choisir Velours, Brindilles, Ressac, Brume, Braise, Cristal, Sillage ou Canopée. Doser la présence du milieu et conserver sa prise. Les réponses tonales restent liées aux notes jouées ; leurs niveaux et ceux des matières sont contrôlés.
+- **Labo** : importer un son ou capturer dix secondes au microphone. Le paysage devient une boucle avec transition adoucie ou un milieu de grains réactifs. Les horizons personnels restent sur l'appareil.
+- **Studio** : trois rendus d'une même prise (Naturel, Horizon, Immersif), préécoutes sur le même passage, écoute intégrale et export WAV stéréo 24 bits / 48 kHz. Les pistes piano, résonances et paysage sont séparées, analysées et équilibrées automatiquement ; le piano garde la priorité dans les passages denses. Validation du niveau intégré, du true peak et de la compatibilité mono.
 
 ## Connexion
 
-Brancher un clavier ou piano numérique exposant une entrée MIDI à un navigateur compatible Web MIDI (USB, ou une interface MIDI reconnue par le système). Autoriser l'accès lors de la première connexion. Toutes les voies MIDI sont acceptées ; aucune sortie MIDI, commande Local Control, modification de programme ou configuration de boucle audio n'est envoyée. Le son physique du piano reste indépendant de l'application.
+Brancher un clavier ou piano numérique exposant une entrée MIDI à un navigateur compatible Web MIDI. Autoriser l'accès lors de la première connexion. Toutes les voies MIDI sont acceptées ; aucune commande de changement de programme, Local Control ou loopback n'est envoyée. Le son physique du piano reste indépendant de l'application en Impro.
 
-Le moteur restitue les nuances des notes et la pédale via le piano de studio au moment du rendu, pas l'audio exact du piano physique. Les anciennes captures audio conservées restent utilisables. Il n'y a pas de retour micro : le micro ne sert qu'à capturer des paysages et la sortie web est suspendue pendant cette opération. La compatibilité dépend du navigateur et de l'interface : certains iPhone/iPad/navigateurs ne proposent pas Web MIDI ; un piano sans MIDI ne transmet pas les gestes.
+En Studio, si une sortie MIDI correspond sans ambiguïté au piano connecté et qu'une entrée audio USB identifiable est disponible, la prise est rejouée et capturée sans retour audio, avec les sorties de l'application suspendues. L'application n'utilise jamais le micro comme substitut pour ce rendu. Si le routage est absent, ambigu, silencieux ou saturé, le piano échantillonné KW sert de solution de repli. La source utilisée est indiquée. La capture matérielle peut nécessiter l'autorisation audio du navigateur.
+
+Un piano sans MIDI ne transmet pas les gestes. Certains navigateurs, notamment sur iOS, ne proposent pas Web MIDI. L'USB Audio et sa stéréo dépendent du modèle et du système. Les enregistrements et horizons historiques sont conservés ; la collection d'usine affiche huit horizons.
 
 Les données sont stockées localement (IndexedDB et localStorage). Ne pas effacer les données du site si l'on souhaite conserver ses sons et prises.
 
@@ -22,4 +24,4 @@ npm test
 npm run build
 ```
 
-Le rendu Vite utilise une banque de piano KW CC0 téléchargée et vérifiée par `scripts/explorer.py` durant le build. Le projet est publié via GitHub Pages. Les anciens modules de traitement, tests et formats de prises restent présents pour la compatibilité des données, mais l'interface active ne les charge plus.
+Le rendu Vite utilise une banque de piano KW CC0 téléchargée et vérifiée par `scripts/explorer.py` durant le build. Le projet est publié via GitHub Pages.
