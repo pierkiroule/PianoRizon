@@ -445,7 +445,7 @@ function App(){
   else if(p.inputs.length&&p.outputs.length){setManualPorts(true);setMessage('Choisis les deux ports de ton Yamaha.');}
   else setMessage('En attente du piano. Branche le câble USB TO HOST.');
  }
- async function scan(){if(connecting.current||transport.current||native.current)return;autoConnect.current=true;const g=generation.current;setLoading(true);setMessage('Recherche du Yamaha…');try{
+ async function scan(){if(connecting.current||transport.current||native.current)return;autoConnect.current=true;const g=generation.current;setLoading(true);setMessage('Recherche du piano MIDI…');try{
   await disconnecting.current;if(g!==generation.current)return;
   if(!midi.current){const m=new PianoMidi({message:handleMidi,status:s=>setMessage(s),lost:()=>{resetNative();setMessage('Piano débranché. Rebranche-le pour reprendre.');},portsChanged:p=>refreshPorts(m,p)});midi.current=m;}
   const m=midi.current;const ports=await m.scan();if(g!==generation.current||m!==midi.current)return;refreshPorts(m,ports);
@@ -711,13 +711,13 @@ function App(){
  <p>Le profil actuel est conçu pour le <strong>Yamaha Clavinova CLP-825</strong>. Les autres modèles restent à vérifier.</p>
  <ul>
  <li><strong>Piano numérique avec sons intégrés</strong> et liaison MIDI USB en émission et réception.</li>
- <li><strong>Interface audio USB intégrée (facultative)</strong> pour enregistrer le son dans le Studio. Cherchez « USB Audio Interface » dans la notice. La mention « USB TO HOST » seule ne suffit pas.</li>
+ <li><strong>Interface audio USB intégrée (facultative)</strong> pour enregistrer le son dans le Studio. Cherchez « USB Audio Interface » dans la notice. La mention « USB TO HOST » seule ne garantit pas la capture audio.</li>
  <li><strong>Câble USB de données</strong> et ordinateur ou téléphone compatible USB hôte, avec un navigateur prenant en charge Web MIDI. Un adaptateur peut être nécessaire.</li>
  </ul>
  <p className="compat-note">Un port MIDI seul suffit pour jouer les Horizons. La capture du son nécessite une entrée audio. Un clavier maître seul ne convient pas.</p>
- {ready&&<p role="status">Piano connecté. USB Audio facultatif, uniquement pour la capture Studio.</p>}
+ {ready&&<p role="status">Piano prêt à jouer en MIDI. Aucun réglage du Loopback. USB Audio facultatif pour le Studio.</p>}
  </section> <section className={'usb-session'+(ready?' is-ready':'')} aria-label="Connexion au piano Yamaha">
- {ready?<div className="usb-connected"><div className="usb-signal"><i/><span><strong>{connectedName}</strong><small>{midiSeen?'Prêt à jouer':'Connecté · joue une note'}</small></span></div><button className="quiet" disabled={busy} onClick={stop}>Déconnecter</button></div>:<><div className="usb-top"><div><small className="usb-kicker">USB · MIDI + AUDIO</small><h2>Connecter le piano</h2><p>Branchez le piano en USB puis autorisez le MIDI si demandé.</p></div><button className="primary" disabled={loading||busy} onClick={()=>void scan()}>{loading?'Connexion…':'Connecter'}</button></div>
+ {ready?<div className="usb-connected"><div className="usb-signal"><i/><span><strong>{connectedName}</strong><small>{midiSeen?'Prêt à jouer':'Connecté · joue une note'}</small></span></div><button className="quiet" disabled={busy} onClick={stop}>Déconnecter</button></div>:<><div className="usb-top"><div><small className="usb-kicker">USB · MIDI</small><h2>Connecter le piano</h2><p>Branche ton piano en USB, autorise le MIDI et joue. Aucun réglage du retour audio nécessaire.</p></div><button className="primary" disabled={loading||busy} onClick={()=>void scan()}>{loading?'Connexion…':'Connecter'}</button></div>
  {ready&&<details className="usb-help"><summary>Paramètres avancés · équilibre sonore</summary>
  <p>Le niveau de capture est ajusté automatiquement à la connexion et affiné lors des captures Studio. Les mesures approfondies restent facultatives. Baisse le volume avant de les lancer.</p>
  {calibrating.current?<button onClick={()=>transport.current?.abort()}>Annuler la mesure</button>:<>
@@ -730,7 +730,7 @@ function App(){
  <small role="status">{balanceStatus}</small></details>}
  {manualPorts&&ports.inputs.length>0&&ports.outputs.length>0&&<div className="usb-ports"><label>Entrée MIDI<select value={input} disabled={loading} onChange={e=>{autoConnect.current=false;setInput(e.target.value);}}><option value="">Choisir</option>{ports.inputs.map(p=><option key={p.id} value={p.id}>{p.name||p.manufacturer||p.id}</option>)}</select></label><label>Sortie MIDI<select value={output} disabled={loading} onChange={e=>{autoConnect.current=false;setOutput(e.target.value);}}><option value="">Choisir</option>{ports.outputs.map(p=><option key={p.id} value={p.id}>{p.name||p.manufacturer||p.id}</option>)}</select></label><button disabled={loading||!input||!output} onClick={()=>{if(midi.current){autoConnect.current=true;void bind(midi.current,input,output);}}}>Connecter ces ports</button></div>}
  {message&&<p role="status" className="usb-status">{message}</p>}
- <details className="usb-help"><summary>Si le piano ne répond pas</summary><p>Utilise un câble USB de données et Chrome ou Edge compatible MIDI. Sur le CLP-825 : transmission canal 1, réception ALL, Control Change et Program Change actifs. Local Control est piloté automatiquement par MIDI. Si le piano reste muet après un débranchement brutal, réactive Local Control : DEMO/SONG + PIANO/VOICE, puis B3.</p><a href="https://jp.yamaha.com/files/download/other_assets/6/2308726/CLP-825_midi_reference_En_A0.pdf" target="_blank" rel="noreferrer">Référence MIDI Yamaha</a></details></>}
+ <details className="usb-help"><summary>Si le piano ne répond pas</summary><p>Utilise un câble USB de données et Chrome ou Edge compatible MIDI. Sur le CLP-825 : transmission canal 1, réception ALL, Control Change et Program Change actifs. Le routage MIDI gère automatiquement le Local Control sur les modèles compatibles. Ne modifie pas le Loopback pour jouer. Si le piano reste muet après un débranchement brutal, réactive Local Control : DEMO/SONG + PIANO/VOICE, puis B3.</p><a href="https://jp.yamaha.com/files/download/other_assets/6/2308726/CLP-825_midi_reference_En_A0.pdf" target="_blank" rel="noreferrer">Référence MIDI Yamaha</a></details></>}
  </section></>}
  {view==='sky'&&chopping&&clipBuffer&&padAudio&&<>
  <Chopper key={soundId} id={soundId} c={padAudio} b={clipBuffer} name={sounds.find(x=>x.id===soundId)?.name??'Boucle'} leave={()=>setChopping(false)}
