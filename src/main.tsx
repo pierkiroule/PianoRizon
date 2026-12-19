@@ -178,6 +178,32 @@ function App(){
  const clipBuffer=bufferFor(soundId),padAudio=padContext();
  const filePicker=useRef<HTMLInputElement>(null);
  useEffect(()=>{listSounds().then(setSounds).catch(()=>setAudioError('Stockage local indisponible.'))},[]);
+ async function captureLandscape(){
+   if(busy||readingSound||recording)return;
+   let stream:MediaStream|undefined,context:AudioContext|undefined;
+   setReadingSound(true);setAudioError('');
+   try{
+     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+     const recorder=new MediaRecorder(stream),parts:Blob[]=[];
+     const blob=await new Promise<Blob>((resolve,reject)=>{
+       recorder.ondataavailable=e=>parts.push(e.data);
+       recorder.onerror=()=>reject(Error('Capture interrompue.'));
+       recorder.onstop=()=>resolve(new Blob(parts,{type:recorder.mimeType}));
+       recorder.start();setAudioError('Capture du paysage · 10 secondes…');
+       window.setTimeout(()=>{if(recorder.state!=='inactive')recorder.stop()},10000);
+     });
+     stream.getTracks().forEach(t=>t.stop());
+     context=new AudioContext();
+     const b=await context.decodeAudioData(await blob.arrayBuffer());
+     const frames=b.length,channels=Math.min(2,b.numberOfChannels),bytes=new ArrayBuffer(44+frames*channels*2),d=new DataView(bytes);
+     const tag=(at:number,v:string)=>{for(let i=0;i<v.length;i++)d.setUint8(at+i,v.charCodeAt(i))};
+     tag(0,'RIFF');d.setUint32(4,bytes.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,channels,true);d.setUint32(24,b.sampleRate,true);d.setUint32(28,b.sampleRate*channels*2,true);d.setUint16(32,channels*2,true);d.setUint16(34,16,true);tag(36,'data');d.setUint32(40,bytes.byteLength-44,true);
+     const data=Array.from({length:channels},(_,i)=>b.getChannelData(i));
+     for(let i=0;i<frames;i++)for(let j=0;j<channels;j++)d.setInt16(44+(i*channels+j)*2,Math.max(-1,Math.min(1,data[j][i]))*32767,true);
+     setAutoAir(true);await selectSound('',new File([bytes],'Paysage '+Date.now()+'.wav',{type:'audio/wav'}));
+   }catch(e){setAudioError((e as Error).message);}
+   finally{stream?.getTracks().forEach(t=>t.stop());if(context)void context.close();setReadingSound(false);}
+ }
  async function selectSound(id:string,file?:File){
    if(busy||readingSound)return false;
    cancelQueue();setReadingSound(true);setAudioError('');
@@ -681,7 +707,7 @@ function App(){
  }}/>}
  {view==='sky'&&!chopping&&<div className="sky">
  <div className="work-actions"><button className="primary" disabled={busy||recording||readingSound||waiting} onClick={()=>void openLoop()}>◎ Looper•°</button>
- <button disabled={readingSound} onClick={()=>filePicker.current?.click()}>＋ WAV ou MP3</button></div>
+ <button disabled={readingSound} onClick={()=>filePicker.current?.click()}>＋ WAV ou MP3</button><button disabled={busy||recording||readingSound} onClick={()=>void captureLandscape()}>● Capturer un paysage · 10 s</button></div>
  {sounds.length>0&&<Playlist sounds={sounds} disabled={readingSound||recording} save={async file=>{const ok=await selectSound('',file);if(ok)navigate('play');return ok}}/>}
  {recording&&<small>Termine ta prise MIDI pour accéder au looper.</small>}
    <details open={air!==4&&!sounds.length}><summary>{world?'Grain•°':'Textures'}{air!==4&&' · '+skies[air]}</summary><div className="sky-choice">{skies.map((name,i)=>i!==VIVARIUM&&(world?i===0||i>=5:i<4)&&<button key={name} disabled={busy||readingSound} aria-pressed={i===air} onClick={()=>{
