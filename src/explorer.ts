@@ -23,7 +23,7 @@ type Voice={key:number,held:boolean,release:(fast:boolean)=>void};
 function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  const out=c.createGain(),limit=c.createDynamicsCompressor();
  out.gain.value=.65;
- limit.threshold.value=-5;limit.ratio.value=3;limit.attack.value=.003;
+ limit.threshold.value=-8;limit.ratio.value=2;limit.attack.value=.003;
  out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
  const positions=new Map<StereoPannerNode,number>();
@@ -101,9 +101,9 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const master=c.createGain(),limiter=c.createDynamicsCompressor();
- master.gain.value=.85;limiter.threshold.value=-5;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.001;limiter.release.value=.15;
+ master.gain.value=.85;limiter.threshold.value=-12;limiter.knee.value=12;limiter.ratio.value=2.5;limiter.attack.value=.001;limiter.release.value=.15;
  
- const headroom=c.createGain();headroom.gain.value=1.65;
+ const headroom=c.createGain();headroom.gain.value=3.2;
  const outputGuard=c.createDynamicsCompressor();outputGuard.threshold.value=-2;outputGuard.knee.value=0;outputGuard.ratio.value=20;outputGuard.attack.value=.001;outputGuard.release.value=.12;
  master.connect(limiter).connect(headroom).connect(outputGuard).connect(c.destination);
  const synth=instrument(c,await cache,master);
