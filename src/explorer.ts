@@ -1,8 +1,9 @@
+import {preloadMechanics} from './mechanics';
 import {AcousticLayer,preloadResonances} from './acousticLayer';
 import {NativeMorph} from './nativeMorph';
 import type {Morph} from './morph';
 import {readMidi,type Hit} from './demoMidi';
-import {airNote,airRelease,airPedal,silence,configureAir} from './air';
+import {auxOutput,airNote,airRelease,airPedal,silence,configureAir} from './air';
 
 async function asset(name:string){
  const r=await fetch('./explorer/'+name);
@@ -99,7 +100,7 @@ function instrument(c:AudioContext,zones:Zone[]){
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const synth=instrument(c,await cache);
- const layer=new AcousticLayer(c,await preloadResonances(c),c.destination);
+ const layer=new AcousticLayer(c,await preloadResonances(c),auxOutput()??c.destination,await preloadMechanics(c));
  const engine=new NativeMorph(synth,(n,v)=>{signal(n,v,true);layer.note(n,v);layer.off(n,c.currentTime+.18)});
  let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
  let profile:Morph,mix=0;

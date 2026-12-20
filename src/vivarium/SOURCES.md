@@ -10,3 +10,9 @@ Kenney, [RPG Audio](https://kenney.nl/assets/rpg-audio), [CC0](https://creativec
 - book-flip.wav ← bookFlip2.ogg
 - book-place.wav ← bookPlace1.ogg
 - door-creak.wav ← creak2.ogg
+
+## Lutherie transnumériste
+Les six relâchements et les deux pédales ci-dessus sont réutilisés pour le moteur
+mécanique. Les appuis sont des transitoires courts et filtrés dérivés des bruits
+de relâchement, et non des enregistrements d'appuis isolés. Les environnements
+Vinyle, Pluie, Mer, Forêt et Cheminée sont générés par synthèse procédurale.

@@ -1,3 +1,4 @@
+import {ENVIRONMENTS,environmentBuffer,isEnvironment} from './environment.ts';
 import {VIVARIUM,Habitat,selection,prepareBank} from './bank.ts'
 import {Justesse,Shelter} from './justesse.ts'
 import {airVolume,airCeiling} from './airLevel.ts';
@@ -8,7 +9,7 @@ import type {Morph} from './morph.ts';
 import type {Event} from './score.ts';
 import type {PCM} from './edition.ts';
 
-export const skies=['Aucune','Embruns','Cosmos','Pulsation','Mes sons',...grains,'Vivarium •°'];
+export const skies=['Aucune','Embruns','Cosmos','Pulsation','Mes sons',...grains,'Vivarium •°',...ENVIRONMENTS.filter(e=>isEnvironment(e.id)).map(e=>e.label)];
 export const hints=['','Une vague se lève avec ton toucher.','Une lueur prolonge tes notes à l’octave.','Les graves portent une percussion discrète.','La première note lance la boucle. Choisis Aucune pour l’arrêter.'];
 
 // The same MIDI-driven score feeds the live output and the offline renderer.
@@ -126,15 +127,15 @@ class Layer{
  }
  started=0;density=0;lastHit=-Infinity;duck?:GainNode;
  wait(t:number){return this.loop?.buffer?remaining(t,this.started,this.loop.buffer.duration):0}
- fileId='';loop?:AudioBufferSourceNode;
+ fileId='';loop?:AudioBufferSourceNode;environment?:AudioBuffer;
  stopLoop(t:number){
-   if(this.loop){this.bus.gain.setTargetAtTime(0,t,.02);this.loop.stop(t+.12);this.loop=undefined;}
+   if(this.loop){this.bus.gain.setTargetAtTime(0,t,.02);this.loop.stop(t+.12);this.loop=undefined;this.level=-1;}
  }
  pattern=new Pattern();mode=0;level=-1;
  out:GainNode;bus:GainNode;ctx:BaseAudioContext;buffers:AudioBuffer[]=[];
- constructor(c:BaseAudioContext){this.ctx=c;this.out=c.createGain();const ceiling=c.createWaveShaper();
+ constructor(c:BaseAudioContext,destination:AudioNode=c.destination){this.ctx=c;this.out=c.createGain();const ceiling=c.createWaveShaper();
    ceiling.curve=Float32Array.from({length:4097},(_,i)=>airCeiling((i-2048)/2048));
-   this.out.connect(ceiling).connect(c.destination);this.shelter=new Shelter(c,this.out);this.bus=c.createGain();this.bus.connect(this.out);}
+   this.out.connect(ceiling).connect(destination);this.shelter=new Shelter(c,this.out);this.bus=c.createGain();this.bus.connect(this.out);}
  set(m:Morph,t:number){
    if(this.grain?.autoAir&&!m.autoAir&&this.duck){
      this.duck.gain.cancelScheduledValues(t)
@@ -150,22 +151,23 @@ class Layer{
    if(mode!==this.mode||id!==this.fileId){
      this.reset(t);this.habitat=mode===VIVARIUM?new Habitat(selection(m.habitat)):undefined;this.serial=0;this.lastGrain=-Infinity;this.stopLoop(t);this.fileId=id;
      this.bus.gain.setTargetAtTime(0,t,.014);
-     this.bus=this.ctx.createGain();this.bus.connect(mode===4?this.out:this.shelter.input);
+     this.bus=this.ctx.createGain();this.bus.connect(mode===4||isEnvironment(mode)?this.out:this.shelter.input);this.environment=isEnvironment(mode)?environmentBuffer(this.ctx,mode):undefined;
      this.pattern=new Pattern();this.mode=mode;this.level=-1;this.bus.gain.value=0;
      if(mode&&mode<4){const k=mode-1;this.buffers[k]??=sample(this.ctx,k);if(mode===3)this.buffers[3]??=sample(this.ctx,3);}
    }
    if(moving&&!m.autoAir)this.begin(t);
-   if(level!==this.level){this.level=level;this.bus.gain.setTargetAtTime(mode===4?level*.55:level,t,.02);}
+   if(level!==this.level){this.level=level;this.bus.gain.setTargetAtTime(mode===4?level*.55:isEnvironment(mode)?Math.min(1,level)*.32:level,t,.02);}
  }
  begin(t:number){
-   const b=bufferFor(this.fileId);
-   if(!b||this.loop||this.grain?.autoAir)return;
+   const b=this.environment??bufferFor(this.fileId);
+   if(!b||this.loop||(!this.environment&&this.grain?.autoAir))return;
    const source=this.ctx.createBufferSource(),g=this.ctx.createGain();
-   source.buffer=b;source.loop=true;source.connect(g).connect(this.bus);source.start(t);
+   source.buffer=b;source.loop=true;if(this.environment)source.loopStart=.09;g.gain.value=0;g.gain.setTargetAtTime(1,t,.08);source.connect(g).connect(this.bus);source.onended=()=>{source.disconnect();g.disconnect();};source.start(t);
    this.started=t;this.loop=source;this.duck=g;
  }
  hit(n:number,v:number,t:number){
 
+   if(isEnvironment(this.mode)){this.begin(t);return;}
    if(this.mode===4){
      if(this.grain?.autoAir){this.sowFile(n,v,t);return;}
      this.begin(t);
@@ -201,7 +203,14 @@ class Layer{
    }
  }
 }
-let live:Layer|undefined,ctx:AudioContext|undefined;
+let live:Layer|undefined,ctx:AudioContext|undefined,aux:WaveShaperNode|undefined;
+// All phone-generated enrichments share a peak ceiling. This cannot meter or
+// limit the direct piano inside the Yamaha; the USB recording is independently guarded.
+export function auxOutput(){
+ if(!ctx)return undefined;
+ if(!aux){aux=ctx.createWaveShaper();aux.curve=Float32Array.from({length:4097},(_,i)=>airCeiling((i-2048)/2048));aux.connect(ctx.destination);}
+ return aux;
+}
 export function silence(){if(live){live.stopLoop(live.ctx.currentTime);live.out.disconnect();}live=undefined;}
 let capturing=false;
 export async function isolatedCapture<T>(run:()=>Promise<T>){
@@ -243,7 +252,7 @@ export function endLoop(){if(live){live.stopLoop(live.ctx.currentTime);live.rese
 export function configureAir(m:Morph){
  if(capturing||!ctx)return;
  if(!m.air){silence();return;}
- live??=new Layer(ctx);live.set(m,ctx.currentTime);
+ live??=new Layer(ctx,auxOutput()??ctx.destination);live.set(m,ctx.currentTime);
 }
 export function airRelease(n:number){if(live)live.release(n,live.ctx.currentTime)}
 export function airPedal(on:boolean){if(live)live.pedal(on,live.ctx.currentTime)}
@@ -275,8 +284,14 @@ export async function mixAir(raw:PCM,events:Event[],offset=.2){
    if(e.kind==='on')layer.hit(e.n,e.v,t);
  }
  const rendered=await c.startRendering();
- let peak=0;
- raw.channels.forEach((ch,k)=>{const a=rendered.getChannelData(k);for(let i=0;i<ch.length;i++)peak=Math.max(peak,Math.abs(ch[i]+=a[i]));});
+ let peak=0,gainAir=1;
+ // Preserve the presence of the primary piano. In new acoustic takes the
+ // environment is bounded relative to the captured piano, never normalized over it.
+ if(raw.peak>0&&events.some(e=>e.kind==='setting'&&e.morph.acoustic&&e.morph.mechanics!==undefined)){
+  let a=0,b=0;for(let k=0;k<raw.channels.length;k++){const wet=rendered.getChannelData(k),dry=raw.channels[k];for(let i=0;i<raw.frames;i+=4){a+=dry[i]**2;b+=wet[i]**2;}}
+  if(b>0)gainAir=Math.min(1,.25*Math.sqrt(a/b));
+ }
+ raw.channels.forEach((ch,k)=>{const a=rendered.getChannelData(k);for(let i=0;i<ch.length;i++)peak=Math.max(peak,Math.abs(ch[i]+=a[i]*gainAir));});
  const gain=peak>.98?.98/peak:1;
  if(gain<1)for(const ch of raw.channels)for(let i=0;i<ch.length;i++)ch[i]*=gain;
  raw.peak=peak*gain;

@@ -41,10 +41,10 @@ export function Cosmos({slot,connect,loading,explore,ready,name,scan,status,choo
  </header>
  {page==='home'?<>
  <div className="entry-brand"><Orb warm={!!world}/><h2 id="home-name" tabIndex={-1}>pian<em>O</em>rizon<sup>•°</sup></h2>
- <p>Révélez l’acoustique cachée de votre piano.</p>
- <p className="promise">Un smartphone. Un câble USB. <span>Un nouvel instrument sensible.</span></p>
- <details className="sensitive"><summary>Découvrir le piano sensible</summary>
- <p>Un seul piano, des résonances acoustiques et des microphones virtuels. Façonnez une écoute intime et profonde, en direct et dans le Studio.</p><strong>Moteur local. Sans abonnement.</strong></details></div>
+ <p>Donnez une âme à votre piano numérique.</p>
+ <p className="promise">Un smartphone. Un câble USB. <span>Votre piano devient plus vivant.</span></p>
+ <details className="sensitive"><summary>La lutherie transnumériste</summary>
+ <p>Un seul piano, une matière, une mécanique sensible, des microphones virtuels et des lieux acoustiques. Façonnez son caractère, en direct et dans le Studio.</p><strong>Moteur local. Sans abonnement.</strong></details></div>
  <div className="piano-start" ref={slot}>
  {!ready&&<><button className="resume-sound" disabled={loading} onClick={connect}>{loading?'Connexion…':'Connecter mon piano'}</button>
  <small role="status">{status||'Branche le câble USB et autorise le son et les notes.'}</small></>}
@@ -52,7 +52,6 @@ export function Cosmos({slot,connect,loading,explore,ready,name,scan,status,choo
  <button className={recording?'resume-sound':'quick-sound'} onClick={close}><span>{recording?'Revenir à la prise':resume?'Reprendre':ready?'Jouer':'Ouvrir sans connexion'} · <b>{current}</b></span><span>→</span></button>
  {explore&&<button className="quick-sound explore-start" onClick={explore}><b>▷　Explorer•°</b> Sans piano · Démos et MIDI</button>}
  {premium&&favorite>=0&&<button className="quick-sound" onClick={()=>choose(favorite)}>☆　{ALL[favorite].name}</button>}
- <p className="promise">Tous les Horizons sont réunis dans Piano.</p>
  {!(window as any).PianoAndroid&&<a href="https://github.com/pierkiroule/PianoRizon/releases/download/android-beta/pianOrizon.apk" style={{display:'block',textAlign:'center',padding:'12px 8px',color:'#ffdaba',fontSize:14,lineHeight:1.55,textDecoration:'none'}}>
   ↓ Télécharger l’application Android
   <small style={{display:'block',fontSize:12,opacity:.8}}>APK bêta · Android 10 ou plus · Installation facultative</small>
@@ -64,7 +63,7 @@ export function Cosmos({slot,connect,loading,explore,ready,name,scan,status,choo
  <div className="plan-options" role="group" aria-label="Formule simulée">
  {(['free','premium'] as const).map(plan=><button key={plan} aria-pressed={account.plan===plan} onClick={()=>change({plan})}>
  <b>{plan==='free'?'Freemium':'Premium'}</b>
- <small>{plan==='free'?'Tous les Horizons, le Labo et les exports.':'Tous les outils et un raccourci vers votre O•° favori.'}</small>
+ <small>{plan==='free'?'Tous les O•°, l’Atelier et les exports.':'Tous les outils et un raccourci vers votre O•° favori.'}</small>
  <span>{plan===account.plan?'✓ Formule active':plan==='free'?'Revenir à Freemium':'Simuler Premium'}</span>
  </button>)}</div>
  <div className="home-prefs">

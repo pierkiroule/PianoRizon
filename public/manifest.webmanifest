@@ -1,6 +1,6 @@
 {
- "name":"pianOrizon•° — Réveillez l’horizon infini de votre piano numérique.",
- "description":"Un smartphone. Un câble USB. Un nouvel instrument sensible.",
+ "name":"pianOrizon•° — Donnez une âme à votre piano numérique.",
+ "description":"Un smartphone. Un câble USB. Votre piano devient plus vivant.",
  "short_name":"pianOrizon","id":"./","start_url":"./","scope":"./","display":"standalone",
  "background_color":"#0b0b0d","theme_color":"#0b0b0d","lang":"fr",
  "icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]

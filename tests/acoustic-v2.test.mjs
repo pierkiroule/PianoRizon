@@ -44,7 +44,7 @@ test('deterministic score expansion with no ornaments on held pitches, single-no
 test('live arp cancels on release and panic, never repeats a held key',t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const log=[],p=new AcousticMidi({send:d=>{log.push(d);return true}});
- p.configure({...ACOUSTIC_PRESETS[6],arpAmount:.8},1);p.on(60,80);p.on(64,85);
+ p.configure({...ACOUSTIC_PRESETS[6],arp:'cascade',arpAmount:.8},1);p.on(60,80);p.on(64,85);
  t.mock.timers.tick(1000);
  assert.ok(log.some(d=>d[0]===145&&d[1]!==60&&d[1]!==64));
  p.panic();const length=log.length;t.mock.timers.tick(2000);assert.equal(log.length,length);
@@ -74,7 +74,7 @@ test('relative alignment, phase-safe stereo side, and gain-capped independent re
 test('original and expanded MIDI exports remain independent and readable',async()=>{
  const {midiFile}=await import('../src/score.ts');
  const {readMidi}=await import('../src/demoMidi.ts');
- const t=new Take({...ACOUSTIC_PRESETS[6],arpAmount:.8},1,0);
+ const t=new Take({...ACOUSTIC_PRESETS[6],arp:'cascade',arpAmount:.8},1,0);
  t.on(60,80,0);t.on(64,85,5);t.off(60,1100);t.off(64,1110);
  const clip=t.finish(1500),events=sequence([clip]);
  const count=bytes=>readMidi(bytes).filter(e=>e.n>=21&&e.v>0).length;

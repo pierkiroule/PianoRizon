@@ -80,7 +80,7 @@ export class AcousticMidi {
   const p=acousticParams(m,mix);
   this.cc(7,100*this.capture*this.relief);this.cc(11,115);
   this.cc(10,64);this.cc(74,64+(m.brightness-64)*p.x*.70);
-  this.cc(91,12+p.room*p.x*26);this.cc(93,0);
+  this.cc(91,12+p.room*p.x*26*p.roomSend);this.cc(93,0);
   if(m.midiOff||m.arp==='off'||!m.arp||mix<.03)this.cancelArp();
   else if(this.arp.held.size>=2&&!this.timer)this.schedule(175);
  }

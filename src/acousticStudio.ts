@@ -75,11 +75,11 @@ export function phaseGuard(p:PCM):PCM{
  const trim=Math.min(1,.86/Math.max(1e-12,peak));if(trim<1)for(const ch of p.channels)for(let i=0;i<ch.length;i++)ch[i]*=trim;
  return {...p,peak:peak*trim};
 }
-export function mixResonance(piano:PCM,resonance:PCM,reference:PCM=piano):{mix:PCM;layer:PCM}{
+export function mixResonance(piano:PCM,resonance:PCM,reference:PCM=piano,cap=.1585):{mix:PCM;layer:PCM}{
  let a=0,b=0;
  for(let i=0;i<piano.frames;i+=4){a+=mono(reference,i)**2;b+=((resonance.channels[0][i]??0)**2+(resonance.channels[1][i]??0)**2)*.5;}
  // Cap the auxiliary RMS at -16 dB relative to the primary piano.
- const gain=Math.min(1,.1585*Math.sqrt(a/Math.max(1e-20,b)));
+ const gain=Math.min(1,cap*Math.sqrt(a/Math.max(1e-20,b)));
  const layer={...resonance,channels:resonance.channels.map(ch=>ch.map(v=>v*gain)),peak:resonance.peak*gain};
  const mix={...piano,channels:[piano.channels[0].slice(),(piano.channels[1]??piano.channels[0]).slice()]};
  for(let k=0;k<2;k++)for(let i=0;i<piano.frames;i++)mix.channels[k][i]+=layer.channels[k][i];

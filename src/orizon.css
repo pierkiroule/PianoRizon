@@ -263,3 +263,14 @@ dialog.cosmos[open]{position:fixed;inset:0;margin:0;padding:0;border:0;width:100
 .acoustic-lab-head h3{margin:.5rem 0;font-size:1.55rem;font-weight:400}
 .acoustic-lab .acoustic-perspective{display:grid;grid-template-columns:1fr minmax(9rem,1.4fr);gap:1rem;align-items:center;margin:0 0 1.15rem}
 .acoustic-perspective select{min-width:0;width:100%;padding:.55rem .7rem;border:1px solid #ffffff26;background:#17171b;color:inherit;border-radius:8px;font:inherit}
+
+/* Transnumerist workshop: five short, consistently spaced acoustic families. */
+.transnumeriste{display:grid;gap:14px}
+.transnumeriste .acoustic-lab-head p{margin:4px 0 0;font-size:13px;opacity:.76}
+.transnumeriste .acoustic-family{padding:10px 0 9px;border-bottom:1px solid rgba(255,255,255,.12);min-width:0}
+.transnumeriste .acoustic-family h3{margin:0 0 10px;font-size:15px;letter-spacing:.015em}
+.transnumeriste .tone-grid{margin:4px 0;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.transnumeriste .sky-choice,.acoustic-environment .sky-choice{display:flex;flex-wrap:wrap;gap:7px;margin:6px 0 10px}
+.transnumeriste .sky-choice button,.acoustic-environment .sky-choice button{flex:1 0 auto;min-height:42px}
+.transnumeriste .sky-choice button[aria-pressed=true],.acoustic-environment .sky-choice button[aria-pressed=true]{border-color:var(--edition,#deb791);color:var(--edition,#deb791);background:rgba(255,255,255,.07)}
+.acoustic-environment{display:grid;gap:12px}

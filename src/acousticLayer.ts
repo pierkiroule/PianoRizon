@@ -1,3 +1,5 @@
+import {AcousticSpace} from './acousticSpace.ts';
+import {MechanicsLayer,type MechanicalSample} from './mechanics.ts';
 import {acousticParams} from './acousticRecipe.ts';
 import {compileAcousticScore} from './acousticMidi.ts';
 import type {Morph} from './morph.ts';
@@ -24,12 +26,13 @@ export function preloadResonances(c:BaseAudioContext){
 type Voice={n:number;source:AudioBufferSourceNode;gain:GainNode;pan:StereoPannerNode;filter:BiquadFilterNode;down:boolean;stopped:boolean;end:number};
 export class AcousticLayer{
  private input:GainNode;private output:GainNode;private room:GainNode;private echo:GainNode;private chorus:GainNode;private echoDelay:DelayNode;
+ private mechanical?:MechanicsLayer;private space:AcousticSpace;
  private roomPans:{node:StereoPannerNode;pan:number}[]=[];
  private voices=new Set<Voice>();private byKey=new Map<number,Voice>();private pedal=false;
  private m:Morph|null=null;private mix=0;private tuning=440;private lfo:OscillatorNode;
  readonly c:BaseAudioContext;private bank:Bank;
- constructor(c:BaseAudioContext,bank:Bank,destination:AudioNode){
-  this.c=c;this.bank=bank;
+ constructor(c:BaseAudioContext,bank:Bank,destination:AudioNode,mechanical?:MechanicalSample[]){
+  this.c=c;this.bank=bank;if(mechanical)this.mechanical=new MechanicsLayer(c,mechanical,destination);
   const input=this.input=c.createGain(),out=this.output=c.createGain();out.gain.value=0;
   const hp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=55;
   input.connect(hp).connect(out);
@@ -39,7 +42,7 @@ export class AcousticLayer{
    const d=c.createDelay(.1);d.delayTime.value=ms/1000;const p=c.createStereoPanner();p.pan.value=pan;this.roomPans.push({node:p,pan});
    const g=c.createGain();g.gain.value=gain;hp.connect(d).connect(p).connect(g).connect(room);
   }
-  room.connect(out);
+  room.connect(out);this.space=new AcousticSpace(c,hp,out);
   this.echo=c.createGain();this.echo.gain.value=0;this.echoDelay=c.createDelay(.85);this.echoDelay.delayTime.value=.32;
   hp.connect(this.echoDelay).connect(this.echo).connect(out);
   this.chorus=c.createGain();this.chorus.gain.value=0;
@@ -51,14 +54,15 @@ export class AcousticLayer{
   out.connect(guard).connect(destination);
  }
  configure(m:Morph,mix:number,t=this.c.currentTime){
-  this.m=m;this.mix=mix;
+  this.m=m;this.mix=mix;this.mechanical?.configure(m,mix,t);
   const p=acousticParams(m,mix),set=(param:AudioParam,v:number)=>param.setTargetAtTime(v,t,.035);
-  set(this.output.gain,m.acoustic?p.level:0);for(const r of this.roomPans)set(r.node.pan,r.pan*p.width);set(this.room.gain,p.room*.50+p.distance*.36);
+  set(this.output.gain,m.acoustic?p.level:0);for(const r of this.roomPans)set(r.node.pan,r.pan*p.width);set(this.room.gain,p.room*.22+p.distance*.30);this.space.configure(m,p.room*(.30+.28*p.distance),t);
   set(this.echo.gain,p.echo*.19);set(this.chorus.gain,p.chorus*.16);set(this.echoDelay.delayTime,Math.max(.08,Math.min(.8,m.delay||.32)));
   for(const v of this.voices){if(v.end<=t)continue;set(v.pan.pan,notePan(v.n,p.width));set(v.filter.frequency,4200-p.felt*2350-p.distance*600);}
  }
  tune(hz:number){this.tuning=hz;}
  note(n:number,velocity:number,t=this.c.currentTime){
+  this.mechanical?.on(n,velocity,t);
   if(!this.m?.acoustic||this.mix<=.001||!this.m.presence||n<21||n>108)return;
   for(const v of this.voices)if(v.end<=t){this.voices.delete(v);if(this.byKey.get(v.n)===v)this.byKey.delete(v.n);}
   const old=this.byKey.get(n);if(old)this.release(old,t,.12);
@@ -78,15 +82,15 @@ export class AcousticLayer{
   source.onended=()=>{this.voices.delete(v);if(this.byKey.get(n)===v)this.byKey.delete(n);source.disconnect();gain.disconnect();filter.disconnect();pan.disconnect();};
   source.start(t);
  }
- off(n:number,t=this.c.currentTime){const v=this.byKey.get(n);if(!v)return;v.down=false;if(!this.pedal)this.release(v,t,.24);}
- sustain(on:boolean,t=this.c.currentTime){this.pedal=on;if(!on)for(const v of this.voices)if(!v.down)this.release(v,t,.29);}
+ off(n:number,t=this.c.currentTime){this.mechanical?.off(n,t);const v=this.byKey.get(n);if(!v)return;v.down=false;if(!this.pedal)this.release(v,t,.24);}
+ sustain(on:boolean,t=this.c.currentTime){this.mechanical?.sustain(on,t);this.pedal=on;if(!on)for(const v of this.voices)if(!v.down)this.release(v,t,.29);}
  private release(v:Voice,t:number,seconds:number){
   if(v.stopped||v.end<=t)return;v.stopped=true;v.down=false;
   v.gain.gain.cancelScheduledValues(t);v.gain.gain.setTargetAtTime(0,t,seconds/4);
   v.end=Math.min(v.end,t+seconds);try{v.source.stop(v.end);}catch{}
  }
- dispose(){this.reset();try{this.lfo.stop();}catch{}this.output.disconnect();this.input.disconnect();}
- reset(t=this.c.currentTime){this.pedal=false;for(const v of this.voices)this.release(v,t,.035);this.byKey.clear();}
+ dispose(){this.reset();this.mechanical?.dispose();this.space.dispose();try{this.lfo.stop();}catch{}this.output.disconnect();this.input.disconnect();}
+ reset(t=this.c.currentTime){this.mechanical?.reset(t);this.pedal=false;for(const v of this.voices)this.release(v,t,.035);this.byKey.clear();}
 }
 export async function renderResonances(raw:PCM,events:Event[],signal:AbortSignal):Promise<PCM|null>{
  if(!events.some(e=>e.kind==='setting'&&e.morph.acoustic&&e.mix>0&&(e.morph.presence??0)>0))return null;
