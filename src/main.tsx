@@ -138,7 +138,7 @@ function App(){
  const midiPicker=useRef<HTMLInputElement>(null);
  function exitDemo(){
   ticket.current++;player.current?.dispose();player.current=null;
-  imported.current=null;setPlaying(false);setDemo(false);dry(false);waitDemo(false);
+  imported.current=null;setPlaying(false);setDemo(false);dry(false);waitDemo(false);setDiagnostic(false);
  }
  async function listen(source:string|File){
   const id=++ticket.current;
@@ -166,6 +166,8 @@ function App(){
  }
  function pauseDemo(){player.current?.pause();setPlaying(false)}
  useEffect(()=>{if(demo)player.current?.configure(original?{...profile,air:0}:profile,original?0:mix)},[profile,mix,original,demo,decodedSound]);
+ const [diagnostic,setDiagnostic]=useState(false);
+ useEffect(()=>{if(demo&&diagnostic)player.current?.configure({...profile,brightness:0,reverb:127,mechanics:1,presence:1,air:0},1);},[demo,diagnostic,profile,mix,original,playing]);
  const dryRef=useRef(false);dryRef.current=original;
  state.current={profile,mix,index,period};workRef.current=work;
  function applyTone(next:Morph){
@@ -542,7 +544,7 @@ function App(){
  <p className="sound-story">{visibleProfile.description}</p>
  {demo?<div className="demo-controls">
  <input aria-label="Sensibilité" type="range" min="0" max="1" step=".01" value={original?0:mix} onChange={e=>{dry(false);manual(Number(e.target.value))}}/>
- <div><button aria-pressed={original} onClick={()=>dry(!original)}>{original?'Retour au O•°':'Piano seul'}</button><button onClick={()=>{stop();setIntro(true)}}>Quitter la démo</button></div>
+ <div><button aria-pressed={diagnostic} onClick={()=>{if(diagnostic){setDiagnostic(false);player.current?.configure(original?{...profile,air:0}:profile,original?0:mix)}else setDiagnostic(true)}}>{diagnostic?"Diagnostic actif · filtre extrême":"Tester le moteur"}</button></div><div><button aria-pressed={original} onClick={()=>{setDiagnostic(false);dry(!original)}}>{original?'Retour au O•°':'Piano seul'}</button><button onClick={()=>{stop();setIntro(true)}}>Quitter la démo</button></div>
  </div>:<div className="sun-tools">
  <button disabled={busy} onClick={modify}>Façonner mon O•°</button>
  <Recorder active={recording} disabled={busy} start={started} notes={bars} press={()=>ready?record():navigate('usb')}/>
