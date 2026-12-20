@@ -135,6 +135,8 @@ function App(){
  const armed=useRef(false);const connecting=useRef(false),autoConnect=useRef(true),midiSeenRef=useRef(false),disconnecting=useRef<Promise<void>>(Promise.resolve());
  const [demo,setDemo]=useState(false),[song,setSong]=useState('satie'),[playing,setPlaying]=useState(false),[waiting,waitDemo]=useState(false),[failure,failDemo]=useState(''),[original,dry]=useState(false);
  const player=useRef<Awaited<ReturnType<typeof import('./explorer').makePlayer>>|null>(null),ticket=useRef(0),imported=useRef<File|null>(null);
+ const [audioMeter,setAudioMeter]=useState<{rmsDb:number;peakDb:number;makeupDb:number;lateTicks:number}|null>(null);
+ useEffect(()=>{if(!demo||!playing){setAudioMeter(null);return;}const timer=window.setInterval(()=>{if(player.current)setAudioMeter(player.current.diagnostics());},500);return()=>clearInterval(timer);},[demo,playing]);
  const midiPicker=useRef<HTMLInputElement>(null);
  function exitDemo(){
   ticket.current++;player.current?.dispose();player.current=null;
@@ -515,6 +517,7 @@ function App(){
  {view==='play'&&nav}
  {updateWorker&&!recording&&!busy&&!immersive&&view==='play'&&<button className="requirements" onClick={()=>void refreshVersion()}>Nouvelle version disponible · Actualiser</button>}
  {demo&&<section className="demo-bar" aria-label="Explorer">
+ {audioMeter&&<small style={{display:"block",fontVariantNumeric:"tabular-nums"}}>RMS {audioMeter.rmsDb.toFixed(1)} dBFS · Crête {audioMeter.peakDb.toFixed(1)} dBFS · Gain {audioMeter.makeupDb.toFixed(1)} dB · Retards {audioMeter.lateTicks}</small>}
  <div><button disabled={waiting} aria-label={playing?'Pause':'Lecture'} onClick={()=>{if(playing)pauseDemo();else if(failure||!player.current)void listen(song==='local'?imported.current!:song);else{player.current.play();setPlaying(true)}}}>{waiting?'…':<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d={playing?'M3 2h3v12H3zM10 2h3v12h-3z':'M3 1l11 7-11 7z'}/></svg>}</button>
  <select aria-label="Morceau" value={song} disabled={waiting} onChange={e=>void listen(e.target.value==='local'?imported.current!:e.target.value)}>
  <option value="satie">Gymnopédie nº 1 · Satie</option><option value="beethoven">Lettre à Élise · Beethoven</option>
