@@ -1,9 +1,8 @@
 import {roomImpulse,roomKind,type RoomKind} from './acousticSpace';
 import {demoVoicing} from './demoVoicing';
-import {StudioTexture,studioTextureParams} from './studioTexture';
-import {preloadMechanics} from './mechanics';
+import {studioTextureParams} from './studioTexture';
+import {queueDemo,displayedDemo,DEMO_START_LEAD} from './demoClock';
 import {AcousticLayer,preloadResonances} from './acousticLayer';
-import {AcousticMidi} from './acousticMidi';
 import type {Morph} from './morph';
 import {readMidi,type Hit} from './demoMidi';
 import {airNote,airRelease,airPedal,silence,configureAir} from './air';
@@ -23,7 +22,7 @@ export async function piano(c:BaseAudioContext){
   return {lo,hi,root,start:start/44100,end:(end+1)/44100,buffer,trim:Math.min(12,.85/Math.max(.001,peak))};
  }));
 }
-type Voice={key:number,held:boolean,release:(fast:boolean,t:number)=>void};
+type Voice={key:number,held:boolean,start:number,end:number,release:(fast:boolean,t:number,force?:boolean)=>void};
 // Explicit energy normalization: the diffuse room is audible and bounded, rather
 // than depending on browser-specific convolver normalization. One active room;
 // old rooms fade out after a change, and no convolution runs during dry playback.
@@ -34,10 +33,13 @@ class DemoRoom{
   const kind=roomKind(m);
   if(amount>.0001&&!this.lanes.has(kind)){
    const send=this.c.createGain(),conv=this.c.createConvolver(),returnGain=this.c.createGain();
-   const impulse=roomImpulse(this.c,kind);
+   const full=roomImpulse(this.c,kind);
+   const length=Math.min(full.length,Math.round(this.c.sampleRate*1.25)),impulse=this.c.createBuffer(2,length,this.c.sampleRate);
+   const fade=Math.min(length,Math.round(this.c.sampleRate*.12));
+   for(let ch=0;ch<2;ch++){const a=impulse.getChannelData(ch),source=full.getChannelData(ch);for(let i=0;i<length;i++)a[i]=source[i]*Math.min(1,(length-i)/fade);}
    for(let ch=0;ch<impulse.numberOfChannels;ch++){
     const a=impulse.getChannelData(ch);let total=0;for(const sample of a)total+=sample*sample;
-    const gain=.80/Math.sqrt(Math.max(1e-8,total));for(let i=0;i<a.length;i++)a[i]*=gain;
+    const gain=.72/Math.sqrt(Math.max(1e-8,total));for(let i=0;i<a.length;i++)a[i]*=gain;
    }
    conv.normalize=false;conv.buffer=impulse;send.gain.value=1;returnGain.gain.value=0;
    this.input.connect(send).connect(conv).connect(returnGain).connect(this.out);
@@ -58,7 +60,7 @@ class DemoRoom{
 }
 export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode){
  const out=c.createGain();out.gain.value=.78;out.connect(destination);
- const voices=new Set<Voice>();
+ const voices=new Set<Voice>(),sounding=new Set<Voice>();
  const positions=new Map<StereoPannerNode,number>();
  let texture:ReturnType<typeof studioTextureParams>|undefined;
  let spread=.16;
@@ -76,8 +78,8 @@ export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode
  middle.type='peaking';middle.frequency.value=700;middle.Q.value=.75;
  presence.type='peaking';presence.frequency.value=2400;presence.Q.value=.9;
  air.type='highshelf';air.frequency.value=4200;
- const rack=new StudioTexture(c,pan);
- tone.connect(bass).connect(body).connect(middle).connect(presence).connect(air).connect(level).connect(rack.input);pan.connect(out);
+ const finish=c.createBiquadFilter();finish.type='highshelf';finish.frequency.value=2100;
+ tone.connect(bass).connect(body).connect(middle).connect(presence).connect(air).connect(finish).connect(level).connect(pan).connect(out);
  const hp=c.createBiquadFilter(),lp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=160;lp.type='lowpass';lp.frequency.value=5200;
  pan.connect(hp).connect(lp);const space=new DemoRoom(c,lp,out);pan.connect(reflection).connect(reflectionFilter);
  let volume=100,expression=127,pedal=false;
@@ -97,8 +99,11 @@ export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode
   if(op!==8&&op!==9)return true;
   for(const a of voices)if(a.key===n){a.held=false;if(!pedal||op===9&&v)a.release(false,t);}
   if(op===8||!v)return true;
-  const budget=12;
-  if(voices.size>=budget)([...voices].find(a=>!a.held)??voices.values().next().value!).release(true,t);
+  for(const a of sounding)if(a.end<=t){sounding.delete(a);voices.delete(a);}
+  // Bound actual sounding/releasing sources, not just depressed keys.
+  // Never create a burst of extra voices when a pathological MIDI chord arrives.
+  if(sounding.size>=22)return true;
+  if(voices.size>=12)([...voices].find(a=>!a.held)??voices.values().next().value!).release(true,t);
   const z=zones.find(z=>z.lo<=n&&z.hi>=n);if(!z)return true;
   const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();
   src.buffer=z.buffer;src.playbackRate.value=2**((n-z.root)/12);
@@ -112,89 +117,116 @@ export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode
   filter.frequency.setValueAtTime(attack>.023?cutoff*.60:cutoff,t);
   if(attack>.023)filter.frequency.setTargetAtTime(cutoff,t+.006,attack*.48);
   src.connect(filter).connect(g).connect(position).connect(tone);
-  const amplitude=.72*z.trim*(v/127)**.85/Math.sqrt(1+voices.size*.12);
+  const amplitude=.65*z.trim*(v/127)**.85/Math.sqrt(1+sounding.size*.16);
   g.gain.setValueAtTime(0,t);
   if(attack>.023)g.gain.linearRampToValueAtTime(amplitude*.25,t+attack*.48);
   g.gain.linearRampToValueAtTime(amplitude,t+attack);g.gain.setTargetAtTime(0,t+attack,5);
-  const a:Voice={key:n,held:true,release(fast,now){
-   if(!voices.delete(a))return;
-   const release=fast?.012:texture?.release??.065;
+  const end=t+Math.min(45,z.buffer.duration/src.playbackRate.value);
+  if(end>t+attack+.045)g.gain.setTargetAtTime(0,end-.04,.006);
+  const a:Voice={key:n,held:true,start:t,end,release(fast,now,force=false){
+   if(a.end<=now||(!voices.delete(a)&&!force))return;
+   voices.delete(a);a.held=false;
+   if(now<a.start){g.gain.cancelScheduledValues(now);g.gain.setValueAtTime(0,now);a.end=now;try{src.stop(now);}catch{}return;}
+   const release=fast?.009:Math.min(.115,texture?.release??.065);
    g.gain.cancelAndHoldAtTime(now);g.gain.setTargetAtTime(0,now,release);
-   try{src.stop(now+(fast?.09:release*7.4));}catch{}
+   a.end=Math.min(a.end,now+(fast?.065:release*6));try{src.stop(a.end);}catch{}
   }};
-  src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();position.disconnect();positions.delete(position);};
-  voices.add(a);src.start(t);src.stop(t+45);return true;
+  src.onended=()=>{voices.delete(a);sounding.delete(a);src.disconnect();filter.disconnect();g.disconnect();position.disconnect();positions.delete(position);};
+  voices.add(a);sounding.add(a);src.start(t);src.stop(end);return true;
  }
  function configure(m:Morph,mix:number,t=c.currentTime){
-  texture=studioTextureParams(m,mix);rack.configure(m,mix,t);
+  texture=studioTextureParams(m,mix);finish.gain.setTargetAtTime(texture.finish,t,.045);
   const v=demoVoicing(m,mix),set=(param:AudioParam,value:number)=>param.setTargetAtTime(value,t,.045);
   set(bass.gain,v.bass);set(body.gain,v.low);set(middle.gain,v.mid);set(presence.gain,v.presence);set(air.gain,v.air);
   set(tone.frequency,v.cutoff);set(out.gain,.78*v.trim);
   spread=v.width;for(const [p,key] of positions)set(p.pan,key*spread);
-  set(reflection.gain,v.reflection);space.configure(m,v.room,t);
+  set(reflection.gain,v.reflection*.82);space.configure(m,v.room*.85,t);
  }
- return {send,configure,dispose(){for(const a of voices)a.release(true,c.currentTime);space.dispose();rack.dispose();tone.disconnect();bass.disconnect();body.disconnect();middle.disconnect();presence.disconnect();air.disconnect();level.disconnect();pan.disconnect();hp.disconnect();lp.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
+ return {send,configure,panic(t=c.currentTime){pedal=false;for(const a of sounding)a.release(true,t,true);voices.clear();},dispose(){for(const a of sounding)a.release(true,c.currentTime,true);space.dispose();finish.disconnect();tone.disconnect();bass.disconnect();body.disconnect();middle.disconnect();presence.disconnect();air.disconnect();level.disconnect();pan.disconnect();hp.disconnect();lp.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
 }
 
-// Musical bus compression with fixed makeup, followed by a fast peak compressor
-// and an independent soft ceiling. No time-varying levelling of quiet passages.
-export function demoOutput(c:BaseAudioContext,destination:AudioNode){
- const pianoBus=c.createGain(),master=c.createGain(),limiter=c.createDynamicsCompressor(),headroom=c.createGain(),peakLimiter=c.createDynamicsCompressor(),scale=c.createGain(),guard=c.createWaveShaper();
- limiter.threshold.value=-16;limiter.knee.value=16;limiter.ratio.value=3.0;limiter.attack.value=.004;limiter.release.value=.19;
- headroom.gain.value=3.0;scale.gain.value=.25;
- peakLimiter.threshold.value=-3;peakLimiter.knee.value=3;peakLimiter.ratio.value=12;peakLimiter.attack.value=.001;peakLimiter.release.value=.085;
- guard.curve=Float32Array.from({length:4097},(_,i)=>{const a=(i-2048)/512,v=Math.abs(a);return v<=.82?a:Math.sign(a)*(.82+.10*Math.tanh((v-.82)/.10));});
- guard.oversample='2x';
- pianoBus.connect(master);master.connect(limiter).connect(headroom).connect(peakLimiter).connect(scale).connect(guard).connect(destination);
- return {pianoBus,master,limiter,headroom,guard,configure(m:Morph,mix:number,t=c.currentTime){pianoBus.gain.setTargetAtTime(studioTextureParams(m,mix).trim,t,.06)},dispose(){pianoBus.disconnect();master.disconnect();limiter.disconnect();headroom.disconnect();peakLimiter.disconnect();scale.disconnect();guard.disconnect();}};
+// The demo does not use a saturator or oversampled wave shaper. A linked
+// lookahead gain controller reserves output headroom without changing waveform
+// shape. A conservative native fallback keeps older browsers playable.
+export async function demoOutput(c:BaseAudioContext,destination:AudioNode){
+ const pianoBus=c.createGain(),master=c.createGain(),limiter=c.createDynamicsCompressor(),headroom=c.createGain();
+ limiter.threshold.value=-19.5;limiter.knee.value=18;limiter.ratio.value=3.2;limiter.attack.value=.008;limiter.release.value=.20;
+ headroom.gain.value=4.65;
+ const gate=c.createGain();gate.gain.value=1;
+ pianoBus.connect(master);master.connect(limiter).connect(headroom);
+ let peak:AudioNode,mode='linear',fallbackNodes:AudioNode[]=[];
+ function nativeFallback(){
+  const fallback=c.createDynamicsCompressor(),safety=c.createGain();
+  fallback.threshold.value=-9;fallback.knee.value=0;fallback.ratio.value=20;fallback.attack.value=.001;fallback.release.value=.12;
+  safety.gain.value=.70;headroom.gain.setTargetAtTime(2.1,c.currentTime,.015);
+  headroom.connect(fallback).connect(safety);fallbackNodes=[fallback,safety];mode='native';return safety;
+ }
+ try{
+  if(!c.audioWorklet)throw Error('AudioWorklet indisponible');
+  await c.audioWorklet.addModule(import.meta.env.BASE_URL+'demo-peak.worklet.js');
+  const node=new AudioWorkletNode(c,'pianorizon-clean-peak',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit'});
+  node.onprocessorerror=()=>{if(mode!=='linear'||c.state==='closed')return;headroom.disconnect(node);node.disconnect();peak=nativeFallback();peak.connect(gate);};
+  headroom.connect(node);peak=node;
+ }catch{peak=nativeFallback();}
+ peak.connect(gate).connect(destination);
+ const guard=gate;
+ return {pianoBus,master,limiter,headroom,guard,get mode(){return mode},configure(m:Morph,mix:number,t=c.currentTime){
+  // The removed parallel rack no longer needs its large compensation trim.
+  const balance=m.id==='archipel'?3.5:m.id==='dream'?2.0:2.7;
+  pianoBus.gain.setTargetAtTime(10**(balance*Math.max(0,Math.min(1,mix))/20),t,.06);
+ },mute(on:boolean,t=c.currentTime){gate.gain.setTargetAtTime(on?0:1,t,.015);},dispose(){pianoBus.disconnect();master.disconnect();limiter.disconnect();headroom.disconnect();peak.disconnect();for(const n of fallbackNodes)n.disconnect();gate.disconnect();}};
 }
 
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const splitter=c.createChannelSplitter(2),left=c.createAnalyser(),right=c.createAnalyser();
  left.fftSize=right.fftSize=2048;const leftData=new Float32Array(left.fftSize),rightData=new Float32Array(right.fftSize);
- const output=demoOutput(c,c.destination),{master,limiter,headroom,guard}=output;
+ const output=await demoOutput(c,c.destination),{master,limiter,headroom,guard}=output;
  guard.connect(splitter);splitter.connect(left,0);splitter.connect(right,1);
  function levels(){left.getFloatTimeDomainData(leftData);right.getFloatTimeDomainData(rightData);let sum=0,peak=0;for(let i=0;i<leftData.length;i++){
   const l=leftData[i],r=rightData[i];sum+=(l*l+r*r)*.5;peak=Math.max(peak,Math.abs(l),Math.abs(r));
  }return {rmsDb:20*Math.log10(Math.max(1e-8,Math.sqrt(sum/leftData.length))),peakDb:20*Math.log10(Math.max(1e-8,peak))};}
  const synth=instrument(c,await cache,output.pianoBus);
- const layer=new AcousticLayer(c,await preloadResonances(c),output.pianoBus,await preloadMechanics(c));
- const engine=new AcousticMidi(synth);
- let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
- let lastTick=0,lateTicks=0;
+ const layer=new AcousticLayer(c,await preloadResonances(c),output.pianoBus,undefined,true);
+ let hits:Hit[]=[],cursor=0,display=0,origin=0,timer=0,version=0,position=0;
+ let lateTicks=0;
  let profile:Morph,mix=0;
- const pedals=new Set<number>(),keys=new Map<number,number>();
- function configure(m:Morph,x:number){profile=m;mix=x;output.configure(m,x);engine.configure({...m,arp:'off'},x);synth.configure(m,x);layer.configure({...m,reverb:0,micDistance:0},x*.90);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x},master)}
- function clear(){layer.reset();engine.panic();keys.clear();pedals.clear();silence()}
+ const pedals=new Set<number>(),keys=new Map<number,number>(),visualPedals=new Set<number>();
+ function configure(m:Morph,x:number){profile=m;mix=x;output.configure(m,x);synth.configure(m,x);layer.configure({...m,mechanics:0,reverb:0,micDistance:0},x*.75);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x},master)}
+ function clear(){layer.reset();synth.panic();keys.clear();pedals.clear();visualPedals.clear();silence();}
  function pause(){
-  if(timer)position=performance.now()-start;
-  clearInterval(timer);timer=0;clear();
+  if(timer){const elapsed=(c.currentTime-origin)*1000;position=Math.max(0,elapsed);while(display<hits.length&&hits[display].time<=elapsed)display++;cursor=display;}
+  clearInterval(timer);timer=0;output.mute(true);clear();
+ }
+ function scheduled({ch,n,v}:Hit,t:number){
+  if(n===-1){v>=64?pedals.add(ch):pedals.delete(ch);synth.send([177,64,pedals.size?127:0],t);layer.sustain(!!pedals.size,t);}
+  else if(v){keys.set(n,ch);synth.send([145,n,v],t);layer.note(n,v,t);}
+  else if(keys.get(n)===ch){keys.delete(n);synth.send([129,n,0],t);layer.off(n,t);}
+ }
+ function visual({ch,n,v}:Hit){
+  if(n===-1){v>=64?visualPedals.add(ch):visualPedals.delete(ch);airPedal(!!visualPedals.size);}
+  else if(v){signal(n,v);airNote(n,v);}else airRelease(n);
  }
  function tick(){
-  const now=performance.now();if(lastTick&&now-lastTick>45)lateTicks++;lastTick=now;
-  const elapsed=now-start;
-  while(cursor<hits.length&&hits[cursor].time<=elapsed){
-   const {ch,n,v}=hits[cursor++];
-   if(n===-1){if(v>=64)pedals.add(ch);else pedals.delete(ch);engine.sustain(!!pedals.size);layer.sustain(!!pedals.size);airPedal(!!pedals.size)}
-   else if(v){keys.set(n,ch);engine.on(n,v);layer.note(n,v);signal(n,v);airNote(n,v)}
-   else if(keys.get(n)===ch){keys.delete(n);engine.off(n);layer.off(n);airRelease(n)}
-  }
-  if(elapsed>hits.at(-1)!.time+1200){clear();cursor=0;start=performance.now();configure(profile,mix)}
+  const now=c.currentTime,result=queueDemo(hits,cursor,origin,now,scheduled);cursor=result.cursor;lateTicks+=result.late;
+  display=displayedDemo(hits,display,origin,now,visual);
+  if(now>origin+hits.at(-1)!.time/1000+1.5){clear();cursor=display=position=0;origin=c.currentTime+DEMO_START_LEAD;configure(profile,mix);}
  }
  function play(){
   if(timer||!hits.length)return;
-  void c.resume();start=performance.now()-position;
-  lastTick=0;lateTicks=0;timer=window.setInterval(tick,12);configure(profile,mix);
-  for(let i=0;i<cursor;i++)if(hits[i].n===-1){const {ch,v}=hits[i];if(v>=64)pedals.add(ch);else pedals.delete(ch)}
-  engine.sustain(!!pedals.size);layer.sustain(!!pedals.size);airPedal(!!pedals.size);tick();
+  void c.resume();origin=c.currentTime+DEMO_START_LEAD-position/1000;
+  lateTicks=0;timer=window.setInterval(tick,25);configure(profile,mix);
+  synth.send([177,7,100]);synth.send([177,11,115]);
+  for(let i=0;i<cursor;i++)if(hits[i].n===-1){const {ch,v}=hits[i];if(v>=64)pedals.add(ch);else pedals.delete(ch);}
+  for(const ch of pedals)visualPedals.add(ch);
+  synth.send([177,64,pedals.size?127:0]);layer.sustain(!!pedals.size);airPedal(!!pedals.size);output.mute(false);tick();
  }
  return {configure,pause,play,diagnostics:()=>({lateTicks,limiterReduction:limiter.reduction,...levels(),makeupDb:20*Math.log10(headroom.gain.value)}),async load(source:string|File){
   const id=++version;pause();
   if(typeof source!=='string'&&source.size>4194304)throw Error('Fichier trop lourd. Maximum 4 Mo.');
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
   if(id!==version)return;
-  hits=readMidi(new Uint8Array(data));position=cursor=0;play();
+  hits=readMidi(new Uint8Array(data));position=cursor=display=0;play();
  },dispose(){version++;pause();layer.dispose();synth.dispose();output.dispose();splitter.disconnect();left.disconnect();right.disconnect()}};
 }
 

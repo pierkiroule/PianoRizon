@@ -61,13 +61,14 @@ export class StudioTexture {
  }
  configure(m:Morph,mix:number,t=this.c.currentTime){
   const p=studioTextureParams(m,mix),set=(param:AudioParam,v:number)=>param.setTargetAtTime(v,t,.04);
-  set(this.clean.gain,1-.48*p.tube-.26*p.parallel);
-  set(this.push.gain,.25*p.drive);set(this.tube.gain,p.tube/p.drive);
-  set(this.body.gain,p.parallel*2.15);set(this.finish.gain,p.finish);
+  const tube=p.tube*.45,drive=Math.min(2.2,p.drive),body=p.parallel*.70;
+  set(this.clean.gain,1-.48*tube-.26*body);
+  set(this.push.gain,.25*drive);set(this.tube.gain,tube/drive);
+  set(this.body.gain,body*2.15);set(this.finish.gain,p.finish);
  }
  dispose(){for(const node of this.nodes)node.disconnect();this.nodes=[];}
 }
-// The same studio rack processes an actual USB recording offline. Align its
+// The gentle studio rack processes an actual USB recording offline. Align its
 // fixed clean-path latency, match global RMS conservatively, and leave the
 // original capture intact. No live USB monitor or feedback loop is opened.
 export async function renderStudioTexture(raw:PCM,events:Event[],signal:AbortSignal):Promise<PCM>{

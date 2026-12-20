@@ -87,12 +87,12 @@ export async function prepareFiles(events:Event[],keep:string){
 }
 export function endLoop(){if(live){live.stopLoop(live.ctx.currentTime);live.reset(live.ctx.currentTime)}}
 export function configureAir(m:Morph,destination?:AudioNode){
- if(capturing||!ctx)return;
+ const outputContext=destination?.context??ctx;if(capturing||!outputContext)return;
  if(!m.air){silence();return;}
  const legacy=legacyAir(m);if(legacy&&!archiveModule)throw Error('Ambiance historique non préparée.');
  if(live&&(liveLegacy!==legacy||liveDestination!==destination))silence();
- liveLegacy=legacy;liveDestination=destination;const out=destination??auxOutput()??ctx.destination;
- live??=legacy?new (archiveModule!.LegacyAtmosphere)(ctx,out):new Landscape(ctx,out);live.set(m,ctx.currentTime);
+ liveLegacy=legacy;liveDestination=destination;const out=destination??auxOutput()??outputContext.destination;
+ live??=legacy?new (archiveModule!.LegacyAtmosphere)(outputContext,out):new Landscape(outputContext,out);live.set(m,outputContext.currentTime);
 }
 export function airRelease(n:number){if(live)live.release(n,live.ctx.currentTime)}
 export function airPedal(on:boolean){if(live)live.pedal(on,live.ctx.currentTime)}

@@ -112,7 +112,7 @@ function App(){
   setIntro(false);setView(native.current?'play':'usb');armTouch();
   if(!native.current)void scan();
  }
- function closeIntro(){armTouch();setIntro(false);firstVisit(false);try{localStorage.setItem('po-welcomed','true')}catch{}}
+ function closeIntro(usePiano=true){if(usePiano)armTouch();setIntro(false);firstVisit(false);try{localStorage.setItem('po-welcomed','true')}catch{}}
  const variant=React.useMemo(()=>acousticRecipe(custom??profiles[MORPHS[index].id],index),[custom,profiles,index]);
  const initialAir=initialPreset?.morph.air??last?.air??ACOUSTIC_PRESETS[index]?.air??0;
  const [air,setAir]=useState<number>(ENVIRONMENTS.some(x=>x.id===initialAir)?initialAir:0),[airLevel,setAirLevel]=useState<number>(Math.min(1,airVolume(initialPreset?.morph.airLevel??last?.airLevel??.32)));
@@ -135,24 +135,24 @@ function App(){
  const native=useRef<PianoEngine|null>(null),midi=useRef<PianoMidi|null>(null),stage=useRef<HTMLDivElement>(null),dance=useRef<Sunset|null>(null),pulse=useRef<Pulse>(calm()),take=useRef<Take|null>(null),takeTimer=useRef<number>(0),workRef=useRef(work),transport=useRef<AbortController|null>(null),playArtRef=useRef<{morph:Morph;mix:number;index:number}|null>(null),master=useRef<{piano?:PCM;raw:PCM;pcm:PCM|null;resonances?:PCM;mechanics?:PCM;work:Work}|null>(null),sustainDown=useRef(false),pedalDown=useRef(false),generation=useRef(0),state=useRef({profile,mix,index,period}),pedalGesture=useRef<PedalGesture|null>(null),gestureTick=useRef(0),held=useRef(new Set<number>());
  const armed=useRef(false);const connecting=useRef(false),autoConnect=useRef(true),midiSeenRef=useRef(false),disconnecting=useRef<Promise<void>>(Promise.resolve());
  const [demo,setDemo]=useState(false),[song,setSong]=useState('satie'),[playing,setPlaying]=useState(false),[waiting,waitDemo]=useState(false),[failure,failDemo]=useState(''),[original,dry]=useState(false);
- const player=useRef<Awaited<ReturnType<typeof import('./explorer').makePlayer>>|null>(null),ticket=useRef(0),imported=useRef<File|null>(null);
+ const demoContext=useRef<AudioContext|null>(null),player=useRef<Awaited<ReturnType<typeof import('./explorer').makePlayer>>|null>(null),ticket=useRef(0),imported=useRef<File|null>(null);
  const [audioMeter,setAudioMeter]=useState<{rmsDb:number;peakDb:number;makeupDb:number;lateTicks:number}|null>(null);
  useEffect(()=>{if(!demo||!playing){setAudioMeter(null);return;}const timer=window.setInterval(()=>{if(player.current)setAudioMeter(player.current.diagnostics());},500);return()=>clearInterval(timer);},[demo,playing]);
  const midiPicker=useRef<HTMLInputElement>(null);
  function exitDemo(){
-  ticket.current++;player.current?.dispose();player.current=null;
+  ticket.current++;player.current?.dispose();player.current=null;const c=demoContext.current;demoContext.current=null;if(c&&c.state!=='closed')void c.close().catch(()=>{});
   imported.current=null;setPlaying(false);setDemo(false);dry(false);waitDemo(false);
  }
  async function listen(source:string|File){
   const id=++ticket.current;
   waitDemo(true);failDemo('');setPlaying(false);dry(false);setMix(1);
   try{
-   await unlock();
-   if(id!==ticket.current)return;
+   const c=demoContext.current??=new AudioContext({latencyHint:'playback'});await c.resume();
+   if(id!==ticket.current)return;setAwake(true);
    if(!player.current){
     const module=await import('./explorer');
     if(id!==ticket.current)return;
-    const instance=await module.makePlayer(padContext()!,(n,v,reply=false)=>reply?dance.current?.response(n,v):signal(n,v));
+    const instance=await module.makePlayer(c,(n,v,reply=false)=>reply?dance.current?.response(n,v):signal(n,v));
     if(id!==ticket.current){instance.dispose();return}
     player.current=instance;
    }
@@ -165,7 +165,7 @@ function App(){
   finally{if(id===ticket.current)waitDemo(false)}
  }
  function explore(){
-  stop();setMessage('');setSong('satie');setView('play');setImmersive(false);closeIntro();setDemo(true);void listen('satie');
+  stop();setMessage('');setSong('satie');setView('play');setImmersive(false);closeIntro(false);setDemo(true);void listen('satie');
  }
  function pauseDemo(){player.current?.pause();setPlaying(false)}
  useEffect(()=>{if(demo)player.current?.configure(original?{...profile,air:0}:profile,original?0:mix)},[profile,mix,original,demo,decodedSound]);
@@ -190,12 +190,12 @@ function App(){
  function freezePedal(){const g=pedalGesture.current;if(!g?.down)return;const value=advancePedal(performance.now());pedalGesture.current=releasePedal(g);state.current.mix=value;setMix(value);native.current?.configure(state.current.profile,value);resonanceLayer.current?.configure(state.current.profile,value);take.current?.configure(state.current.profile,value,performance.now());}
  function changePedalSpeed(v:number){if(pedalGesture.current?.down)advancePedal(performance.now());setPeriod(v);state.current.period=v;}
  function manual(v:number){pedalGesture.current=null;setMix(v);}
- useEffect(()=>{const el=stage.current;if(!el)return;let d:Sunset|null=null;try{d=new Sunset(el);d.reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;}catch{setMessage('Animation indisponible : le piano reste jouable.');}dance.current=d;const resize=()=>d?.resize(el.clientWidth||1,el.clientHeight||1),ro=new ResizeObserver(resize);ro.observe(el);resize();let raf=0,last=performance.now();
+ useEffect(()=>{const el=stage.current;if(!el)return;let d:Sunset|null=null;try{d=new Sunset(el);d.reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;}catch{setMessage('Animation indisponible : le piano reste jouable.');}dance.current=d;const resize=()=>d?.resize(el.clientWidth||1,el.clientHeight||1),ro=new ResizeObserver(resize);ro.observe(el);resize();let raf=0,last=performance.now(),lastDraw=0;
  const frame=(now:number)=>{const dt=Math.min(.1,(now-last)/1000);last=now;const s=state.current;const playback=playArtRef.current;let x=dryRef.current?0:playback?.mix??s.mix;if(pedalGesture.current?.down&&!transport.current){x=advancePedal(now);if(Math.abs(x-s.mix)>.001)setMix(x);}
 
  const p=pulse.current;p.energy*=Math.exp(-dt*1.25);p.density*=Math.exp(-dt*.75);
  const level=p.energy;
- d?.draw(now/1000,p,x,playback?.index??s.index,level,held.current.size,playback?.morph??s.profile);raf=requestAnimationFrame(frame);};raf=requestAnimationFrame(frame);
+ if(!demoContext.current||now-lastDraw>=32){lastDraw=now;d?.draw(now/1000,p,x,playback?.index??s.index,level,held.current.size,playback?.morph??s.profile);}raf=requestAnimationFrame(frame);};raf=requestAnimationFrame(frame);
  return()=>{cancelAnimationFrame(raf);ro.disconnect();d?.dispose();dance.current=null;};},[]);
  useEffect(()=>{try{localStorage.setItem('morphopiano-studies-v1',JSON.stringify(studies));}catch{}},[studies]);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape')setImmersive(false);};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
@@ -459,7 +459,7 @@ function App(){
   if(!ENVIRONMENTS.some(x=>x.id===id))id=0;
   if(id===air&&Math.min(1,airVolume(level))===airLevel&&!original&&awake)return;
   silence();dry(false);setAir(id);setAirLevel(Math.min(1,airVolume(level)));
-  if(id)void unlock().then(()=>setAwake(true)).catch(()=>{setAwake(false);setAudioError('Sortie audio indisponible.');});
+  if(id)void (demoContext.current?demoContext.current.resume():unlock()).then(()=>setAwake(true)).catch(()=>{setAwake(false);setAudioError('Sortie audio indisponible.');});
  }
  function chooseBase(i:number){if(busy||readingSound||i<0||i>=ACOUSTIC_PRESETS.length)return false;
   const m=profiles[ACOUSTIC_PRESETS[i].id]??ACOUSTIC_PRESETS[i];
@@ -516,7 +516,7 @@ function App(){
  const tabs=['play','lab','edition'] as const;
  const nav=<nav className="dock" aria-label="Espaces" style={{'--page':Math.max(0,tabs.findIndex(v=>v===view))} as React.CSSProperties}>{tabs.map((v,i)=><button key={v} disabled={busy} aria-current={view===v?'page':undefined} onClick={()=>navigate(v)}>
  <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="16" cy="12" r="9"/><path d={['M1 12H31','M16 3V21M7 12H25M11 5L21 19','M1 12H10L13 7L16 17L19 5L22 12H31'][i]}/></svg>{['Piano','Atelier','Studio'][i]}</button>)}</nav>;
- return <main className={"morph-app atelier-app "+(immersive?"immersive ":"")+"instrument console prisme "+(awakePanel?"awake":"asleep")} onPointerDownCapture={()=>{wake();if(!busy&&(!resonanceLayer.current||padContext()?.state==='suspended')&&!loadingBank.current)armTouch()}} onFocusCapture={wake} style={{"--edition":themeColor} as React.CSSProperties}> {intro&&<Cosmos connect={connectPiano} loading={loading} explore={!ready&&!recording&&!busy?explore:undefined} resume={!first} current={displayName} recording={recording} ready={ready} name={connectedName} status={message} scan={()=>void scan()} close={closeIntro}/>}
+ return <main className={"morph-app atelier-app "+(immersive?"immersive ":"")+"instrument console prisme "+(awakePanel?"awake":"asleep")} onPointerDownCapture={()=>{wake();if(!demo&&!intro&&ready&&!busy&&(!resonanceLayer.current||padContext()?.state==='suspended')&&!loadingBank.current)armTouch()}} onFocusCapture={wake} style={{"--edition":themeColor} as React.CSSProperties}> {intro&&<Cosmos connect={connectPiano} loading={loading} explore={!ready&&!recording&&!busy?explore:undefined} resume={!first} current={displayName} recording={recording} ready={ready} name={connectedName} status={message} scan={()=>void scan()} close={closeIntro}/>}
  <header className="atelier-header"><button className="signature" disabled={busy} onClick={()=>{if(demo)stop();setIntro(true)}} aria-label="Retour à l’accueil pianOrizon"><span>pian<em>O</em>rizon<sup>•°</sup></span><small className="home-caption">Accueil</small></button><button className="link-usb" onClick={()=>navigate('usb')}><i className={ready?'on':''}/>{ready?'Piano connecté':'Connecter'}</button><button className="quiet" hidden={view!=="play"} onClick={()=>setImmersive(v=>!v)} aria-pressed={immersive}>{immersive?"Quitter":"Immersion"}</button>
  </header>
  {!demo&&!ready&&!immersive&&<button className="requirements" onClick={()=>navigate('usb')}>
@@ -533,7 +533,7 @@ function App(){
  <button disabled={waiting} onClick={()=>midiPicker.current?.click()}>＋ MIDI</button>
  <input hidden ref={midiPicker} type="file" accept=".mid,.midi,audio/midi" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void listen(f)}}/>
  </div>
- {failure?<small role="alert">{failure}</small>:<small role="status">{waiting?'Préparation du piano…':original||mix===0?'Piano seul · référence':'Avec O•° · Texture studio'}</small>}
+ {failure?<small role="alert">{failure}</small>:<small role="status">{waiting?'Préparation du piano…':original||mix===0?'Piano seul · référence':'Avec O•° · Audio fluide'}</small>}
  </section>}
  <div className="sun-panel">
  <div className="stage sculpture-stage" ref={stage}>
