@@ -26,17 +26,27 @@ export function roomImpulse(c:BaseAudioContext,kind:RoomKind){
 // with smoothed input sends so offline automation and live changes are identical.
 export class AcousticSpace {
  private lanes=new Map<RoomKind,{send:GainNode;conv:ConvolverNode}>();
+ private retire=new Map<RoomKind,ReturnType<typeof setTimeout>>();
  private c:BaseAudioContext;private input:AudioNode;private out:AudioNode;
  constructor(c:BaseAudioContext,input:AudioNode,out:AudioNode){this.c=c;this.input=input;this.out=out;}
  configure(m:Morph,amount:number,t:number){
   const kind=roomKind(m);
+  const live=this.c instanceof AudioContext;
+  if(amount>.0001){const pending=this.retire.get(kind);if(pending!==undefined){clearTimeout(pending);this.retire.delete(kind);}}
   if(!this.lanes.has(kind)&&amount>.0001){
    const send=this.c.createGain(),conv=this.c.createConvolver();send.gain.value=0;conv.buffer=roomImpulse(this.c,kind);
    this.input.connect(send).connect(conv).connect(this.out);this.lanes.set(kind,{send,conv});
   }
-  for(const [id,lane] of this.lanes)lane.send.gain.setTargetAtTime(id===kind?Math.min(.65,amount*ROOMS[id].send):0,t,.045);
+  for(const [id,lane] of this.lanes){
+   const active=id===kind&&amount>.0001;
+   lane.send.gain.setTargetAtTime(active?Math.min(.65,amount*ROOMS[id].send):0,t,.045);
+   if(live&&!active&&!this.retire.has(id))this.retire.set(id,setTimeout(()=>{
+    this.retire.delete(id);if(this.lanes.get(id)!==lane)return;
+    this.input.disconnect(lane.send);lane.send.disconnect();lane.conv.disconnect();this.lanes.delete(id);
+   },Math.ceil((ROOMS[id].seconds+.35)*1000)));
+  }
  }
- dispose(){for(const {send,conv} of this.lanes.values()){this.input.disconnect(send);send.disconnect();conv.disconnect();}this.lanes.clear();}
+ dispose(){for(const timer of this.retire.values())clearTimeout(timer);this.retire.clear();for(const {send,conv} of this.lanes.values()){this.input.disconnect(send);send.disconnect();conv.disconnect();}this.lanes.clear();}
 }
 
 // Export-only wet return of the native capture. The live path never opens USB
