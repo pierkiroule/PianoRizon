@@ -3,7 +3,7 @@ import {AcousticLayer,preloadResonances} from './acousticLayer';
 import {AcousticMidi} from './acousticMidi';
 import type {Morph} from './morph';
 import {readMidi,type Hit} from './demoMidi';
-import {auxOutput,airNote,airRelease,airPedal,silence,configureAir} from './air';
+import {airNote,airRelease,airPedal,silence,configureAir} from './air';
 
 async function asset(name:string){
  const r=await fetch('./explorer/'+name);
@@ -19,16 +19,16 @@ async function piano(c:AudioContext){
  }))) as Promise<Zone[]>;
 }
 type Voice={key:number,held:boolean,release:(fast:boolean)=>void};
-function instrument(c:AudioContext,zones:Zone[]){
+function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  const out=c.createGain(),limit=c.createDynamicsCompressor(),room=c.createConvolver();
  const ir=c.createBuffer(2,Math.floor(c.sampleRate*2.7),c.sampleRate);
  for(let k=0;k<2;k++){
   const data=ir.getChannelData(k);
   for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*(1-i/data.length)**3;
  }
- room.buffer=ir;room.connect(out);out.gain.value=.5;
+ room.buffer=ir;room.connect(out);out.gain.value=.36;
  limit.threshold.value=-12;limit.ratio.value=8;limit.attack.value=.003;
- out.connect(limit).connect(c.destination);
+ out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
  const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),body=c.createBiquadFilter(),wet=c.createGain();
  tone.type='lowpass';tone.Q.value=.15;body.type='lowshelf';body.frequency.value=320;
@@ -51,7 +51,7 @@ function instrument(c:AudioContext,zones:Zone[]){
   if(op!==8&&op!==9)return true;
   for(const a of voices)if(a.key===n){a.held=false;if(!pedal||op===9&&v)a.release(false);}
   if(op===8||!v)return true;
-  if(voices.size>=64)voices.values().next().value!.release(true);
+  if(voices.size>=32)voices.values().next().value!.release(true);
   const z=zones.find(z=>z.lo<=n&&z.hi>=n);if(!z)return true;
   const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();
   src.buffer=z.buffer;src.playbackRate.value=2**((n-z.root)/12);
@@ -79,8 +79,11 @@ function instrument(c:AudioContext,zones:Zone[]){
 
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
- const synth=instrument(c,await cache);
- const layer=new AcousticLayer(c,await preloadResonances(c),auxOutput()??c.destination,await preloadMechanics(c));
+ const master=c.createGain(),limiter=c.createDynamicsCompressor();
+ master.gain.value=.65;limiter.threshold.value=-8;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.003;limiter.release.value=.15;
+ master.connect(limiter).connect(c.destination);
+ const synth=instrument(c,await cache,master);
+ const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
  let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
  let profile:Morph,mix=0;
@@ -114,6 +117,6 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
   if(id!==version)return;
   hits=readMidi(new Uint8Array(data));position=cursor=0;play();
- },dispose(){version++;pause();layer.dispose();synth.dispose()}};
+ },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect()}};
 }
 
