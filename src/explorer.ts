@@ -30,10 +30,17 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  limit.threshold.value=-12;limit.ratio.value=8;limit.attack.value=.003;
  out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
+ const positions=new Map<StereoPannerNode,number>();
+ let spread=.12;
+ const reflection=c.createGain(),reflectionFilter=c.createBiquadFilter();
+ reflectionFilter.type='lowpass';reflectionFilter.frequency.value=4600;
+ reflection.gain.value=0;
+ const taps=[[.019,-.85,.55],[.031,.85,.48],[.047,-.45,.27],[.063,.45,.22]];
+ for(const [seconds,side,amount] of taps){const d=c.createDelay(.1),p=c.createStereoPanner(),g=c.createGain();d.delayTime.value=seconds;p.pan.value=side;g.gain.value=amount;reflectionFilter.connect(d).connect(p).connect(g).connect(out);}
  const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),body=c.createBiquadFilter(),wet=c.createGain();
  tone.type='lowpass';tone.Q.value=.15;body.type='lowshelf';body.frequency.value=320;
  tone.frequency.value=9500;wet.gain.value=.12;
- tone.connect(body).connect(level).connect(pan).connect(out);pan.connect(wet).connect(room);
+ tone.connect(body).connect(level).connect(pan).connect(out);pan.connect(wet).connect(room);pan.connect(reflection).connect(reflectionFilter);
  let volume=100,expression=127,pedal=false;
  function send([s,n,v]:number[]){
   if((s&15)!==1)return true; // CFX is the only voice in the new explorer.
@@ -56,7 +63,9 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();
   src.buffer=z.buffer;src.playbackRate.value=2**((n-z.root)/12);
   if(z.end){src.loop=true;src.loopStart=z.start;src.loopEnd=z.end;}
-  filter.frequency.value=10000*(.18+.82*v/127);src.connect(filter).connect(g).connect(tone);
+  const position=c.createStereoPanner();const keyPosition=Math.max(-1,Math.min(1,(n-64)/43));
+  position.pan.value=keyPosition*spread;positions.set(position,keyPosition);
+  filter.frequency.value=10000*(.18+.82*v/127);src.connect(filter).connect(g).connect(position).connect(tone);
   g.gain.setValueAtTime(0,t).linearRampToValueAtTime(1.6*(v/127)**1.35,t+.004);
   g.gain.setTargetAtTime(0,t+.004,7);
   const a:Voice={key:n,held:true,release(fast){
@@ -64,7 +73,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
    g.gain.cancelScheduledValues(now);g.gain.setTargetAtTime(0,now,fast?.009:.105);
    try{src.stop(now+(fast?.05:1.4));}catch{}
   }};
-  src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();};
+  src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();position.disconnect();positions.delete(position);};
   voices.add(a);src.start(t);src.stop(t+45);return true;
  }
  function configure(m:Morph,mix:number){
@@ -72,9 +81,12 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   const felt=Math.max(0,(64-m.brightness)/64),distance=m.micDistance??.3;
   tone.frequency.setTargetAtTime(11000*Math.pow(0.09,x*felt)*Math.pow(.72,x*distance),t,.045);
   body.gain.setTargetAtTime(x*((m.presence??.5)-.25)*5,t,.045);
-  wet.gain.setTargetAtTime(.035+x*(m.reverb/127)*.75,t,.06);
+  spread=.12+x*(.48+.38*Math.abs(m.pan??.65));
+  for(const [p,key] of positions)p.pan.setTargetAtTime(key*spread,t,.06);
+  reflection.gain.setTargetAtTime(x*(.13+.30*distance),t,.08);
+  wet.gain.setTargetAtTime(.035+x*(.12+(m.reverb/127)*.85),t,.08);
  }
- return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();room.disconnect()}};
+ return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();room.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
 }
 
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
