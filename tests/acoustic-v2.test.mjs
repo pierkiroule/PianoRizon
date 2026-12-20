@@ -70,3 +70,15 @@ test('relative alignment, phase-safe stereo side, and gain-capped independent re
  assert.equal(masterChoice(stereo),112);
  assert.ok(setReplayOffset(a,[ev('on',0,60)]).replayOffsetMs>=0);
 });
+
+test('original and expanded MIDI exports remain independent and readable',async()=>{
+ const {midiFile}=await import('../src/score.ts');
+ const {readMidi}=await import('../src/demoMidi.ts');
+ const t=new Take({...ACOUSTIC_PRESETS[6],arpAmount:.8},1,0);
+ t.on(60,80,0);t.on(64,85,5);t.off(60,1100);t.off(64,1110);
+ const clip=t.finish(1500),events=sequence([clip]);
+ const count=bytes=>readMidi(bytes).filter(e=>e.n>=21&&e.v>0).length;
+ assert.equal(count(midiFile([clip])),2);
+ assert.ok(count(midiFile([clip],compileAcousticScore(events)))>2);
+ assert.equal(clip.notes.length,2);
+});

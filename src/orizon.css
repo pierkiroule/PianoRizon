@@ -259,3 +259,7 @@ dialog.cosmos[open]{position:fixed;inset:0;margin:0;padding:0;border:0;width:100
 /* V2: a discrete, functional indicator leaves the reactive sunset untouched. */
 .acoustic-status{position:relative;z-index:4;text-align:center;font-size:.72rem;letter-spacing:.035em;opacity:.82;margin:.5rem 1rem}
 .acoustic-status button{font:inherit;text-decoration:underline}
+.acoustic-lab .acoustic-lab-head{padding:.35rem 0 .75rem;text-align:center;border-bottom:1px solid #ffffff17}
+.acoustic-lab-head h3{margin:.5rem 0;font-size:1.55rem;font-weight:400}
+.acoustic-lab .acoustic-perspective{display:grid;grid-template-columns:1fr minmax(9rem,1.4fr);gap:1rem;align-items:center;margin:0 0 1.15rem}
+.acoustic-perspective select{min-width:0;width:100%;padding:.55rem .7rem;border:1px solid #ffffff26;background:#17171b;color:inherit;border-radius:8px;font:inherit}

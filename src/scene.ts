@@ -117,12 +117,16 @@ export async function masterLevel(pcm:PCM,signal:AbortSignal,target?:number):Pro
  signal.throwIfAborted()
  const worker=new Worker(new URL('./level.worker.ts',import.meta.url),{type:'module'})
  return new Promise<PCM>((resolve,reject)=>{
-  const cancel=()=>{worker.terminate();reject(new DOMException('Interrompu','AbortError'))}
+  const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',cancel);worker.terminate()}
+  const cancel=()=>{done();reject(new DOMException('Interrompu','AbortError'))}
+  // A wedged browser worker must not leave the Studio permanently busy.
+  const timer=setTimeout(()=>{done();reject(Error('Mesure audio trop longue. Réessaie ou raccourcis la prise.'))},Math.max(30000,Math.min(180000,pcm.frames/pcm.rate*1000)));
   signal.addEventListener('abort',cancel,{once:true})
-  const done=()=>{signal.removeEventListener('abort',cancel);worker.terminate()}
   worker.onerror=()=>{done();reject(Error('Mesure audio interrompue.'))}
+  worker.onmessageerror=()=>{done();reject(Error('Résultat audio illisible.'))}
   worker.onmessage=({data})=>{done();if(data.error)reject(Error(data.error));else resolve(data)}
   const channels=pcm.channels.map(ch=>ch.slice())
-  worker.postMessage({channels,rate:pcm.rate,target},channels.map(ch=>ch.buffer))
+  try{worker.postMessage({channels,rate:pcm.rate,target},channels.map(ch=>ch.buffer))}catch(e){done();reject(e)}
+
  })
 }

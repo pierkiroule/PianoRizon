@@ -45,9 +45,9 @@ export function splitClip(c:Clip,at:number):[Clip,Clip]|null{
  const make=(from:number,to:number,name:string):Clip=>{const setting=[...c.settings].reverse().find(s=>s.t<=from)??c.settings[0];const pedal=[...c.pedals].reverse().find(p=>p.t<=from);const notes=c.notes.filter(n=>n.t<to&&n.t+n.d>from).map(n=>({...n,id:uid(),t:Math.max(n.t,from)-from,d:Math.min(n.t+n.d,to)-Math.max(n.t,from)}));return {...c,id:uid(),name,duration:to-from,notes,settings:[{...setting,t:0},...c.settings.filter(s=>s.t>from&&s.t<to).map(s=>({...s,t:s.t-from}))],pedals:[...(pedal?.on?[{t:0,on:true}]:[]),...c.pedals.filter(p=>p.t>from&&p.t<to).map(p=>({...p,t:p.t-from}))]};};
  return [make(0,t,c.name+' I'),make(t,c.duration,c.name+' II')];
 }
-export function midiFile(clips:Clip[]):Uint8Array{
+export function midiFile(clips:Clip[],rendered?:Event[]):Uint8Array{
  // Standard MIDI file, original notes and sustain, absolute timing at 1000 ticks/s.
- const ev=sequence(clips).filter(e=>e.kind!=='setting');const track:number[]=[0,255,81,3,7,161,32];let previous=0;
+ const ev=(rendered??sequence(clips)).filter(e=>e.kind!=='setting');const track:number[]=[0,255,81,3,7,161,32];let previous=0;
  const vlq=(n:number)=>{const a=[n&127];while((n>>=7)>0)a.unshift((n&127)|128);return a;};
  for(const e of ev){const t=Math.max(previous,Math.round(e.t));const bytes=e.kind==='on'?[144,e.n,e.v]:e.kind==='off'?[128,e.n,0]:e.kind==='pedal'?[176,64,e.on?127:0]:[176,64,0];track.push(...vlq(t-previous),...bytes);previous=t;if(e.kind==='boundary')track.push(0,176,123,0);}
  track.push(0,255,47,0);const len=track.length;

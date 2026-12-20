@@ -19,3 +19,14 @@
 ## Dependencies and sources
 
 Context7 `/mdn/content`: AudioBufferSourceNode scheduling, StereoPannerNode, AudioParam scheduling, OfflineAudioContext rendering, AudioContext latency and output sink semantics. Bank provenance and license in `public/resonances/README.txt` and `manifest.json`.
+
+## Software validation
+
+Node test suite: 161 tests passing. Vite and the full PWA build completed. The
+mobile viewport (390×844) was opened in Chromium and the Home, Piano, Labo and
+the Organique control were exercised without runtime errors. A real Web Audio
+render decoded the committed FLAC samples at 48 kHz, rendered two channels with
+no signal before the scheduled note, and passed an offline master through the
+level worker. With an artificial reference signal used only for the test,
+the final level measured −20.0 LUFS; no clipping or substantial mono-fold loss
+was observed. This is a software test, not a CLP-825 listening or latency test.

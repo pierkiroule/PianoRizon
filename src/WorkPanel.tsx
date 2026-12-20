@@ -1,3 +1,4 @@
+import {compileAcousticScore} from './acousticMidi';
 import {archive} from './studio';
 import {renderAtmosphere} from './air';
 import {sequence} from './score';
@@ -85,6 +86,7 @@ export function WorkPanel(p:Props){
  </div>:<>{p.studio}<details><summary>Refaire la capture USB</summary><p>Une nouvelle capture réussie remplacera l’audio de cette prise.</p><button disabled={lock} onClick={()=>retry(true)}>Choisir l’entrée et recommencer</button></details></>}</>}
  {clip&&<details><summary>Exporter les pistes séparées</summary><div className="work-actions">
   <button disabled={lock} onClick={()=>download(new Blob([midiFile([clip])],{type:'audio/midi'}),slug(clip.name)+'.mid')}>MIDI du piano</button>
+ {clip.settings.some(s=>s.morph.acoustic&&s.morph.arp&&s.morph.arp!=='off')&&<button disabled={lock} onClick={()=>download(new Blob([midiFile([clip],compileAcousticScore(sequence([clip])))],{type:'audio/midi'}),slug(clip.name)+' - MIDI FX.mid')}>MIDI avec arpèges</button>}
  {clip.settings.some(x=>x.morph.air)&&<button disabled={lock} onClick={()=>void exportAir()}>WAV de l’ambiance</button>}
  </div><small>Export séparé sans entrée audio. Le MIDI contient les notes et le sustain. Pour conserver le son réel des O°, utilise la capture audio USB.</small>
 </details>}

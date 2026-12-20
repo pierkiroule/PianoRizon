@@ -9,7 +9,7 @@ export function closestRoot(n:number){return ROOTS.reduce((a,b)=>Math.abs(n-b)<M
 export function notePan(n:number,width:number){
  // Low keys at the left, upper keys at the right; bass remains close to centre.
  if(width===0)return 0;
- return Math.max(-.72,Math.min(.72,(n-63)/45*.72))*width*(n<45?.65:1);
+ return Math.tanh((n-63)/22)*.86*width*(n<40?.65:1);
 }
 type Bank=Map<number,AudioBuffer>;
 let bank:Promise<Bank>|undefined;
@@ -24,6 +24,7 @@ export function preloadResonances(c:BaseAudioContext){
 type Voice={n:number;source:AudioBufferSourceNode;gain:GainNode;pan:StereoPannerNode;filter:BiquadFilterNode;down:boolean;stopped:boolean;end:number};
 export class AcousticLayer{
  private input:GainNode;private output:GainNode;private room:GainNode;private echo:GainNode;private chorus:GainNode;private echoDelay:DelayNode;
+ private roomPans:{node:StereoPannerNode;pan:number}[]=[];
  private voices=new Set<Voice>();private byKey=new Map<number,Voice>();private pedal=false;
  private m:Morph|null=null;private mix=0;private tuning=440;private lfo:OscillatorNode;
  readonly c:BaseAudioContext;private bank:Bank;
@@ -35,7 +36,7 @@ export class AcousticLayer{
   const room=this.room=c.createGain();room.gain.value=0;
   // Virtual near/far microphones: asymmetric early reflections, no inverted copies.
   for(const [ms,pan,gain] of [[13,-.55,.29],[23,.61,.25],[43,-.35,.17],[67,.42,.13]]){
-   const d=c.createDelay(.1);d.delayTime.value=ms/1000;const p=c.createStereoPanner();p.pan.value=pan;
+   const d=c.createDelay(.1);d.delayTime.value=ms/1000;const p=c.createStereoPanner();p.pan.value=pan;this.roomPans.push({node:p,pan});
    const g=c.createGain();g.gain.value=gain;hp.connect(d).connect(p).connect(g).connect(room);
   }
   room.connect(out);
@@ -52,7 +53,7 @@ export class AcousticLayer{
  configure(m:Morph,mix:number,t=this.c.currentTime){
   this.m=m;this.mix=mix;
   const p=acousticParams(m,mix),set=(param:AudioParam,v:number)=>param.setTargetAtTime(v,t,.035);
-  set(this.output.gain,m.acoustic?p.level:0);set(this.room.gain,p.room*.50+p.distance*.36);
+  set(this.output.gain,m.acoustic?p.level:0);for(const r of this.roomPans)set(r.node.pan,r.pan*p.width);set(this.room.gain,p.room*.50+p.distance*.36);
   set(this.echo.gain,p.echo*.19);set(this.chorus.gain,p.chorus*.16);set(this.echoDelay.delayTime,Math.max(.08,Math.min(.8,m.delay||.32)));
   for(const v of this.voices){if(v.end<=t)continue;set(v.pan.pan,notePan(v.n,p.width));set(v.filter.frequency,4200-p.felt*2350-p.distance*600);}
  }

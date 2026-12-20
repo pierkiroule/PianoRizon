@@ -3,7 +3,7 @@ import {ALL,unit,type Morph} from './morph.ts';
 // Eight acoustic perspectives, not eight different instruments. Old MIDI takes
 // retain their original morph data; only the V2 playing surface uses these recipes.
 const recipes = [
- ['Feutre','Intime, doux, proche',32,.53,.60,.18,25],
+ ['Feutre','Intime, doux, proche',32,.53,.72,.18,25],
  ['Bois','Corps chaud, nuances naturelles',48,.66,.55,.27,20],
  ['Clair','Attaque préservée, médium ouvert',66,.34,.64,.24,16],
  ['Nocturne','Grave velouté, salle discrète',25,.65,.76,.35,37],
