@@ -20,7 +20,7 @@ function stat(buf){
   if(Math.abs(l[i])>.8||Math.abs(r[i])>.8)hot++;
  }
  const n=l.length-rate/4;
- return {peak:20*Math.log10(peak),rms:db(p/n),mono:db(mono/n),side:db(side/mono),body:db(body/mono),presence:db(pres/mono),air:db(air/mono),tail:db(tail/(1.6*rate)),hot:100*hot/n};
+ return {peak:20*Math.log10(peak),rms:db(p/n),mono:db(mono/n),side:db(side/mono),bass:db(low/mono),roundness:db((low+body)/Math.max(1e-14,pres+air)),body:db(body/mono),presence:db(pres/mono),air:db(air/mono),tail:db(tail/(1.6*rate)),hot:100*hot/n};
 }
 async function render(m,mix,hits,seconds=16){
  const c=new OfflineAudioContext(2,Math.round(rate*(seconds+3)),rate),o=await demoOutput(c,c.destination),s=instrument(c,zones,o.pianoBus),layer=new AcousticLayer(c,res,o.pianoBus,undefined,true);
@@ -54,7 +54,7 @@ window.verify=async()=>{
  const results=await window.run();
  for(let song=0;song<songs.length;song++){const entries=results.filter(v=>v.song===song),dry=entries[0];
   for(const v of entries.slice(1)){
-   if(!(v.peak< -2.35&&Math.abs(v.mobileDb-dry.mobileDb)<2.0&&v.mobileResidual>-16&&v.side>dry.side+8))
+   if(!(v.peak< -2.35&&v.roundness>dry.roundness+.8&&Math.abs(v.mobileDb-dry.mobileDb)<2.0&&v.mobileResidual>-16&&v.side>dry.side+8))
     throw new Error('Audio regression: '+JSON.stringify(v));
   }
  }

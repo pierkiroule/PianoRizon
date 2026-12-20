@@ -1,6 +1,7 @@
 import {roomImpulse,roomKind,type RoomKind} from './acousticSpace';
 import {demoVoicing} from './demoVoicing';
 import {studioTextureParams} from './studioTexture';
+import {Roundness} from './roundness';
 import {queueDemo,displayedDemo,DEMO_START_LEAD} from './demoClock';
 import {AcousticLayer,preloadResonances} from './acousticLayer';
 import type {Morph} from './morph';
@@ -65,7 +66,7 @@ export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode
  let texture:ReturnType<typeof studioTextureParams>|undefined;
  let spread=.16;
  const reflection=c.createGain(),reflectionFilter=c.createBiquadFilter();
- reflectionFilter.type='lowpass';reflectionFilter.frequency.value=4700;
+ reflectionFilter.type='lowpass';reflectionFilter.frequency.value=3400;
  reflection.gain.value=0;
  const taps=[[.019,-.85,.55],[.031,.85,.48],[.047,-.45,.27],[.063,.45,.22]];
  for(const [seconds,side,amount] of taps){const d=c.createDelay(.1),p=c.createStereoPanner(),g=c.createGain();d.delayTime.value=seconds;p.pan.value=side;g.gain.value=amount;reflectionFilter.connect(d).connect(p).connect(g).connect(out);}
@@ -80,7 +81,7 @@ export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode
  air.type='highshelf';air.frequency.value=4200;
  const finish=c.createBiquadFilter();finish.type='highshelf';finish.frequency.value=2100;
  tone.connect(bass).connect(body).connect(middle).connect(presence).connect(air).connect(finish).connect(level).connect(pan).connect(out);
- const hp=c.createBiquadFilter(),lp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=160;lp.type='lowpass';lp.frequency.value=5200;
+ const hp=c.createBiquadFilter(),lp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=160;lp.type='lowpass';lp.frequency.value=3900;
  pan.connect(hp).connect(lp);const space=new DemoRoom(c,lp,out);pan.connect(reflection).connect(reflectionFilter);
  let volume=100,expression=127,pedal=false;
  function send([s,n,v]:number[],t=c.currentTime){
@@ -153,7 +154,8 @@ export async function demoOutput(c:BaseAudioContext,destination:AudioNode){
  limiter.threshold.value=-19.5;limiter.knee.value=18;limiter.ratio.value=3.2;limiter.attack.value=.008;limiter.release.value=.20;
  headroom.gain.value=4.65;
  const gate=c.createGain();gate.gain.value=1;
- pianoBus.connect(master);master.connect(limiter).connect(headroom);
+ const warmth=new Roundness(c,master);
+ pianoBus.connect(warmth.input);master.connect(limiter).connect(headroom);
  let peak:AudioNode,mode='linear',fallbackNodes:AudioNode[]=[];
  function nativeFallback(){
   const fallback=c.createDynamicsCompressor(),safety=c.createGain();
@@ -172,9 +174,10 @@ export async function demoOutput(c:BaseAudioContext,destination:AudioNode){
  const guard=gate;
  return {pianoBus,master,limiter,headroom,guard,get mode(){return mode},configure(m:Morph,mix:number,t=c.currentTime){
   // The removed parallel rack no longer needs its large compensation trim.
-  const balance=m.id==='archipel'?3.5:m.id==='dream'?2.0:2.7;
+  warmth.configure(m,mix,t);
+  const balance=m.id==='archipel'?2.5:m.id==='dream'?2.0:2.5;
   pianoBus.gain.setTargetAtTime(10**(balance*Math.max(0,Math.min(1,mix))/20),t,.06);
- },mute(on:boolean,t=c.currentTime){gate.gain.setTargetAtTime(on?0:1,t,.015);},dispose(){pianoBus.disconnect();master.disconnect();limiter.disconnect();headroom.disconnect();peak.disconnect();for(const n of fallbackNodes)n.disconnect();gate.disconnect();}};
+ },mute(on:boolean,t=c.currentTime){gate.gain.setTargetAtTime(on?0:1,t,.015);},dispose(){pianoBus.disconnect();warmth.dispose();master.disconnect();limiter.disconnect();headroom.disconnect();peak.disconnect();for(const n of fallbackNodes)n.disconnect();gate.disconnect();}};
 }
 
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){

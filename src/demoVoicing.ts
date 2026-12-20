@@ -7,12 +7,12 @@ const character:Record<string,[number,number,number,number,number,number,number,
  // body, wood / mid presence, upper presence, air, cutoff, base brightness, room emphasis, trim dB
  felt:      [ 3.2,-2.8,-4.5,-4.0, 3000,32,.65,-.9],
  cinema:    [ 4.5, 2.8,-1.7,-1.0, 6500,48,.75,-5.7],
- dream:     [-1.6, 1.4, 3.2, 1.8,13000,66,.65,0],
+ dream:     [ 0.6, 0.6, 0.9, 0.2,10500,66,.65,0],
  noir:      [ 2.6,-2.5,-5.0,-5.0, 2300,28,.95,-1.4],
- vintage:   [ 0.6, 4.5,-3.0,-4.0, 4200,36,.75,-4.2],
+ vintage:   [ 1.6, 2.2,-3.0,-4.0, 4200,36,.75,-4.2],
  ether:     [ 1.8, 1.5,-1.0,-1.5, 6100,43,1.0,-2.2],
  archipel:  [ 2.4,-1.5,-2.5,-2.0, 4400,46,1.05,-3.4],
- pluie:     [ 2.1, 0.2, 1.7, 1.0,10000,50,1.0,-2.1],
+ pluie:     [ 2.7,-0.5, 0.2, 0.0, 8500,50,1.0,-2.1],
 };
 export function demoVoicing(m:Morph,mix:number){
  const x=clamp(mix,0,1),b=clamp(m.brightness,0,127),body=clamp(m.presence??.5,0,1);

@@ -1,18 +1,19 @@
 import type {Morph} from './morph.ts';
 import type {PCM} from './edition.ts';
 import type {Event} from './score.ts';
+import {Roundness} from './roundness.ts';
 
 const clamp=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,Number.isFinite(v)?v:lo));
 // tube blend, drive, parallel body, attack (s), hammer cutoff fraction, release constant (s), finishing shelf dB, demo trim dB
 const signatures:Record<string,[number,number,number,number,number,number,number,number]>={
  felt:     [.64,3.8,.34,.056,.46,.115,-4.5,-4.4],
  cinema:   [.72,4.2,.46,.014,.85,.115,-1.7,-5.3],
- dream:    [.34,2.4,.28,.009,1.10,.080,1.3,-3.8],
+ dream:    [.34,2.4,.28,.009,1.10,.080,0,-3.8],
  noir:     [.62,3.7,.34,.064,.39,.135,-5.0,-4.1],
  vintage:  [.82,4.8,.42,.032,.66,.105,-3.3,-5.0],
  ether:    [.54,3.1,.37,.017,.76,.130,-1.8,-5.0],
  archipel: [.52,3.2,.36,.027,.69,.165,-2.5,-3.8],
- pluie:    [.50,3.0,.38,.015,.92,.150,.6,-5.2],
+ pluie:    [.50,3.0,.38,.015,.92,.150,-.4,-5.2],
 };
 export function studioTextureParams(m:Morph,mix:number){
  const x=m.acoustic?clamp(mix,0,1):0,body=clamp(m.presence??.5,0,1),b=clamp(m.brightness,0,127);
@@ -32,7 +33,7 @@ export const TEXTURE_LATENCY=.006;
 export class StudioTexture {
  readonly input:GainNode;
  private clean:GainNode;private tube:GainNode;private push:GainNode;private body:GainNode;private finish:BiquadFilterNode;
- private nodes:AudioNode[]=[];private c:BaseAudioContext;
+ private nodes:AudioNode[]=[];private c:BaseAudioContext;private warmth:Roundness;
  constructor(c:BaseAudioContext,destination:AudioNode){
   this.c=c;
   const keep=<T extends AudioNode>(n:T)=>{this.nodes.push(n);return n;};
@@ -40,7 +41,8 @@ export class StudioTexture {
   const filter=(type:BiquadFilterType,hz:number)=>{const f=keep(c.createBiquadFilter());f.type=type;f.frequency.value=hz;f.Q.value=.707;return f;};
   this.input=keep(c.createGain());
   const sum=keep(c.createGain());this.finish=filter('highshelf',2100);
-  sum.connect(this.finish).connect(destination);
+  this.warmth=new Roundness(c,destination);
+  sum.connect(this.finish).connect(this.warmth.input);
   this.clean=keep(c.createGain());this.clean.gain.value=1;
   this.input.connect(delay()).connect(this.clean).connect(sum);
   // A low-mid focused valve/tape-style parallel path, not a distorted full mix.
@@ -64,9 +66,9 @@ export class StudioTexture {
   const tube=p.tube*.45,drive=Math.min(2.2,p.drive),body=p.parallel*.70;
   set(this.clean.gain,1-.48*tube-.26*body);
   set(this.push.gain,.25*drive);set(this.tube.gain,tube/drive);
-  set(this.body.gain,body*2.15);set(this.finish.gain,p.finish);
+  set(this.body.gain,body*2.15);set(this.finish.gain,p.finish);this.warmth.configure(m,mix,t);
  }
- dispose(){for(const node of this.nodes)node.disconnect();this.nodes=[];}
+ dispose(){this.warmth.dispose();for(const node of this.nodes)node.disconnect();this.nodes=[];}
 }
 // The gentle studio rack processes an actual USB recording offline. Align its
 // fixed clean-path latency, match global RMS conservatively, and leave the

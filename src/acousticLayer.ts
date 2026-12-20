@@ -1,4 +1,5 @@
 import {AcousticSpace} from './acousticSpace.ts';
+import {Roundness} from './roundness.ts';
 import {MechanicsLayer,type MechanicalSample} from './mechanics.ts';
 import {acousticParams} from './acousticRecipe.ts';
 import {compileAcousticScore} from './acousticMidi.ts';
@@ -26,7 +27,7 @@ export function preloadResonances(c:BaseAudioContext){
 type Voice={n:number;source:AudioBufferSourceNode;gain:GainNode;pan:StereoPannerNode;filter:BiquadFilterNode;down:boolean;stopped:boolean;start:number;end:number};
 export class AcousticLayer{
  private input:GainNode;private output:GainNode;private room:GainNode;private echo?:GainNode;private chorus?:GainNode;private echoDelay?:DelayNode;private filtered:AudioNode;
- private mechanical?:MechanicsLayer;private space:AcousticSpace;
+ private mechanical?:MechanicsLayer;private space:AcousticSpace;private warmth?:Roundness;
  private roomPans:{node:StereoPannerNode;pan:number}[]=[];
  private voices=new Set<Voice>();private byKey=new Map<number,Voice>();private pedal=false;
  private m:Morph|null=null;private mix=0;private tuning=440;private lfo?:OscillatorNode;
@@ -43,10 +44,10 @@ export class AcousticLayer{
    const g=c.createGain();g.gain.value=gain;hp.connect(d).connect(p).connect(g).connect(room);
   }
   room.connect(out);this.space=new AcousticSpace(c,hp,out);
-  if(compact)out.connect(destination);else{const guard=c.createDynamicsCompressor();guard.threshold.value=-16;guard.knee.value=12;guard.ratio.value=3;guard.attack.value=.012;guard.release.value=.16;out.connect(guard).connect(destination);}
+  if(compact)out.connect(destination);else{const guard=c.createDynamicsCompressor();guard.threshold.value=-16;guard.knee.value=12;guard.ratio.value=3;guard.attack.value=.012;guard.release.value=.16;this.warmth=new Roundness(c,guard);out.connect(this.warmth.input);guard.connect(destination);}
  }
  configure(m:Morph,mix:number,t=this.c.currentTime){
-  this.m=m;this.mix=mix;this.mechanical?.configure(m,mix,t);
+  this.m=m;this.mix=mix;this.mechanical?.configure(m,mix,t);this.warmth?.configure(m,mix,t);
   const p=acousticParams(m,mix),set=(param:AudioParam,v:number)=>param.setTargetAtTime(v,t,.035);
   set(this.output.gain,m.acoustic?p.level:0);for(const r of this.roomPans)set(r.node.pan,r.pan*p.width);set(this.room.gain,p.room*.22+p.distance*.30);this.space.configure(m,p.room*(.30+.28*p.distance),t);
   if(p.echo>0&&!this.echo){this.echo=this.c.createGain();this.echo.gain.value=0;this.echoDelay=this.c.createDelay(.85);this.filtered.connect(this.echoDelay).connect(this.echo).connect(this.output);}
@@ -94,7 +95,7 @@ export class AcousticLayer{
   v.gain.gain.cancelAndHoldAtTime(t);v.gain.gain.setTargetAtTime(0,t,seconds/6);
   v.end=Math.min(v.end,t+seconds);try{v.source.stop(v.end);}catch{}
  }
- dispose(){this.reset();this.mechanical?.dispose();this.space.dispose();try{this.lfo?.stop();}catch{}this.output.disconnect();this.input.disconnect();}
+ dispose(){this.reset();this.mechanical?.dispose();this.space.dispose();this.warmth?.dispose();try{this.lfo?.stop();}catch{}this.output.disconnect();this.input.disconnect();}
  reset(t=this.c.currentTime){this.mechanical?.reset(t);this.pedal=false;for(const v of this.voices)this.release(v,t,.035,true);this.byKey.clear();}
 }
 export async function renderResonances(raw:PCM,events:Event[],signal:AbortSignal):Promise<PCM|null>{
