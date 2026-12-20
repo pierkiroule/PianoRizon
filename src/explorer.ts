@@ -11,13 +11,15 @@ async function asset(name:string){
  if(!r.ok)throw Error('Téléchargement impossible. Vérifie ta connexion.');
  return r;
 }
-type Zone={lo:number,hi:number,root:number,start:number,end:number,buffer:AudioBuffer};
+type Zone={lo:number,hi:number,root:number,start:number,end:number,buffer:AudioBuffer,trim:number};
 let cache:Promise<Zone[]>|undefined;
 async function piano(c:AudioContext){
  const [data,map]=await Promise.all([asset('kw.bin').then(r=>r.arrayBuffer()),asset('kw.json').then(r=>r.json())]);
- return Promise.all(map.map(async([lo,hi,root,start,end,pos,size]:number[])=>({
-  lo,hi,root,start:start/44100,end:(end+1)/44100,buffer:await c.decodeAudioData(data.slice(pos,pos+size))
- }))) as Promise<Zone[]>;
+ return Promise.all(map.map(async([lo,hi,root,start,end,pos,size]:number[])=>{
+  const buffer=await c.decodeAudioData(data.slice(pos,pos+size));let peak=0;
+  for(let k=0;k<buffer.numberOfChannels;k++){const a=buffer.getChannelData(k);for(let i=0;i<a.length;i++)peak=Math.max(peak,Math.abs(a[i]));}
+  return {lo,hi,root,start:start/44100,end:(end+1)/44100,buffer,trim:Math.min(12,.85/Math.max(.001,peak))};
+ }));
 }
 type Voice={key:number,held:boolean,release:(fast:boolean)=>void};
 function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
@@ -70,7 +72,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   const position=c.createStereoPanner();const keyPosition=Math.max(-1,Math.min(1,(n-64)/43))*(n<45?.42:1);
   position.pan.value=keyPosition*spread;positions.set(position,keyPosition);
   filter.frequency.value=10000*(.18+.82*v/127);src.connect(filter).connect(g).connect(position).connect(tone);
-  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(.72*(v/127)**1.35/Math.sqrt(1+voices.size*.12),t+.009);
+  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(.72*z.trim*(v/127)**.85/Math.sqrt(1+voices.size*.12),t+.009);
   g.gain.setTargetAtTime(0,t+.009,5);
   const a:Voice={key:n,held:true,release(fast){
    if(!voices.delete(a))return;const now=c.currentTime;
@@ -103,7 +105,7 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  const master=c.createGain(),limiter=c.createDynamicsCompressor();
  master.gain.value=.85;limiter.threshold.value=-12;limiter.knee.value=12;limiter.ratio.value=2.5;limiter.attack.value=.001;limiter.release.value=.15;
  
- const headroom=c.createGain();headroom.gain.value=3.2;
+ const headroom=c.createGain();headroom.gain.value=2.2;
  const outputGuard=c.createDynamicsCompressor();outputGuard.threshold.value=-2;outputGuard.knee.value=0;outputGuard.ratio.value=20;outputGuard.attack.value=.001;outputGuard.release.value=.12;
  master.connect(limiter).connect(headroom).connect(outputGuard).connect(c.destination);
  const synth=instrument(c,await cache,master);
