@@ -103,8 +103,9 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  const master=c.createGain(),limiter=c.createDynamicsCompressor();
  master.gain.value=.85;limiter.threshold.value=-5;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.001;limiter.release.value=.15;
  
- const headroom=c.createGain();headroom.gain.value=.85;
- master.connect(limiter).connect(headroom).connect(c.destination);
+ const headroom=c.createGain();headroom.gain.value=1.65;
+ const outputGuard=c.createDynamicsCompressor();outputGuard.threshold.value=-2;outputGuard.knee.value=0;outputGuard.ratio.value=20;outputGuard.attack.value=.001;outputGuard.release.value=.12;
+ master.connect(limiter).connect(headroom).connect(outputGuard).connect(c.destination);
  const synth=instrument(c,await cache,master);
  const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
@@ -142,6 +143,6 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
   if(id!==version)return;
   hits=readMidi(new Uint8Array(data));position=cursor=0;play();
- },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();headroom.disconnect()}};
+ },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();headroom.disconnect();outputGuard.disconnect()}};
 }
 
