@@ -27,7 +27,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
  const positions=new Map<StereoPannerNode,number>();
- let spread=.12,organic=0;
+ let spread=.12;
  const reflection=c.createGain(),reflectionFilter=c.createBiquadFilter();
  reflectionFilter.type='lowpass';reflectionFilter.frequency.value=4600;
  reflection.gain.value=0;
@@ -64,7 +64,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   const z=zones.find(z=>z.lo<=n&&z.hi>=n);if(!z)return true;
   const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();
   src.buffer=z.buffer;src.playbackRate.value=2**((n-z.root)/12);
-  src.detune.value=organic*(n<45?.35:1.2)*Math.sin(n*2.399963);
+  src.detune.value=0;
   // Play the natural sample decay: avoid discontinuities at sample loop boundaries.
   src.loop=false;
   const position=c.createStereoPanner();const keyPosition=Math.max(-1,Math.min(1,(n-64)/43))*(n<45?.42:1);
@@ -83,7 +83,6 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  function configure(m:Morph,mix:number){
   const x=Math.max(0,Math.min(1,mix)),t=c.currentTime;
   const felt=Math.max(0,(64-m.brightness)/64),distance=m.micDistance??.3;
-  organic=x;
   bass.gain.setTargetAtTime(3.2*x,t,.08);
   clarity.gain.setTargetAtTime(-1.8*x,t,.08);
   softness.gain.setTargetAtTime(-2.6*x,t,.08);
@@ -96,14 +95,14 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   wet.gain.setTargetAtTime(1,t,.08);
   space.configure(m,0,t);
  }
- return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();space.dispose();sourceGain.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
+ return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();space.dispose();tone.disconnect();body.disconnect();bass.disconnect();clarity.disconnect();softness.disconnect();level.disconnect();pan.disconnect();wet.disconnect();sourceGain.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
 }
 
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const master=c.createGain(),limiter=c.createDynamicsCompressor();
  master.gain.value=.85;limiter.threshold.value=-5;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.001;limiter.release.value=.15;
- const ceiling=c.createWaveShaper();ceiling.curve=Float32Array.from({length:4097},(_,i)=>{const x=(i-2048)/2048,a=Math.abs(x);return Math.sign(x)*(a<=.85?a:.85+.13*Math.tanh((a-.85)/.13));});
+ 
  const headroom=c.createGain();headroom.gain.value=.85;
  master.connect(limiter).connect(headroom).connect(c.destination);
  const synth=instrument(c,await cache,master);
@@ -143,6 +142,6 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
   if(id!==version)return;
   hits=readMidi(new Uint8Array(data));position=cursor=0;play();
- },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();headroom.disconnect();ceiling.disconnect()}};
+ },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();headroom.disconnect()}};
 }
 
