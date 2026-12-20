@@ -4,6 +4,7 @@ import {ACOUSTIC_PRESETS} from '../../src/acousticRecipe.ts';
 import {readMidi} from '../../src/demoMidi.ts';
 import {AcousticLayer,preloadResonances} from '../../src/acousticLayer.ts';
 import {preloadMechanics} from '../../src/mechanics.ts';
+import {renderStudioTexture} from '../../src/studioTexture.ts';
 const rate=44100;
 const decoder=new OfflineAudioContext(2,1,rate),zones=await piano(decoder),res=await preloadResonances(decoder),mech=await preloadMechanics(decoder);
 const songs=await Promise.all(['satie','beethoven'].map(async song=>readMidi(new Uint8Array(await (await fetch('/explorer/'+song+'.mid')).arrayBuffer()))));
@@ -22,9 +23,10 @@ function stat(buf){
  return {peak:20*Math.log10(peak),rms:db(p/n),mono:db(mono/n),side:db(side/mono),body:db(body/mono),presence:db(pres/mono),air:db(air/mono),tail:db(tail/(1.6*rate)),hot:100*hot/n};
 }
 async function render(m,mix,hits,seconds=16){
- const c=new OfflineAudioContext(2,rate*(seconds+3),rate),o=demoOutput(c,c.destination),s=instrument(c,zones,o.master),layer=new AcousticLayer(c,res,o.master,mech);
+ const c=new OfflineAudioContext(2,Math.round(rate*(seconds+3)),rate),o=demoOutput(c,c.destination),s=instrument(c,zones,o.pianoBus),layer=new AcousticLayer(c,res,o.pianoBus,mech);
+ o.configure(m,mix,0);
  s.configure(m,mix,0);s.send([177,7,100],0);s.send([177,11,115],0);
- layer.configure({...m,reverb:0,micDistance:0},mix*.75,0);
+ layer.configure({...m,reverb:0,micDistance:0},mix*.90,0);
  const pedal=new Set(),keys=new Map();
  for(const h of hits){const t=h.time/1000+.25;if(t>seconds)break;
   const {n,v,ch}=h;
@@ -60,7 +62,24 @@ window.verify=async()=>{
  for(let t=0;t<4000;t+=250)for(let n=36;n<=84;n+=4)dense.push({time:t,n,v:127,ch:0},{time:t+190,n,v:0,ch:0});
  dense.sort((a,b)=>a.time-b.time);const {stats}=await render(ACOUSTIC_PRESETS[6],1,dense,5);
  if(!Number.isFinite(stats.peak)||stats.peak>=-.2)throw new Error('Peak guard regression: '+JSON.stringify(stats));
- return {results,stress:stats};
+ // Verify harmonic generation on an isolated tone through the actual offline
+ // rack, and verify that the source recording and its duration remain intact.
+ const frames=rate*2,rawChannels=[Float32Array.from({length:frames},(_,i)=>.18*Math.sin(2*Math.PI*220*i/rate))];
+ const raw={rate,frames,channels:rawChannels,peak:.18,replayOffsetMs:0},snapshot=rawChannels[0].slice();
+ const output=await renderStudioTexture(raw,[{kind:'setting',t:0,morph:ACOUSTIC_PRESETS[4],mix:1}],new AbortController().signal);
+ function component(hz){let a=0,b=0;for(let i=rate/2;i<rate*1.5;i++){a+=output.channels[0][i]*Math.sin(2*Math.PI*hz*i/rate);b+=output.channels[0][i]*Math.cos(2*Math.PI*hz*i/rate);}return Math.hypot(a,b);}
+ const harmonics=20*Math.log10(Math.max(component(440),component(660))/component(220));
+ if(!(harmonics>-45&&harmonics<-8&&output.frames===frames&&output.peak<=.861&&raw.channels===rawChannels&&rawChannels[0].every((v,i)=>v===snapshot[i])))throw Error('Texture harmonic regression '+harmonics);
+ // Single note: the attack-to-body balance is altered and longer release is
+ // measured on the very same recorded sample, not inferred from EQ settings.
+ const single=[{time:0,n:60,v:80,ch:0},{time:450,n:60,v:0,ch:0}];
+ const original=await render(ACOUSTIC_PRESETS[0],0,single,1.3),felt=await render(ACOUSTIC_PRESETS[0],1,single,1.3);
+ const windowRms=(b,a,z)=>{let energy=0;for(let k=Math.round(a*rate);k<Math.round(z*rate);k++){const m=(b.getChannelData(0)[k]+b.getChannelData(1)[k])*.5;energy+=m*m;}return Math.sqrt(energy/Math.round((z-a)*rate));};
+ const attackBalance=b=>20*Math.log10(windowRms(b,.270,.330)/windowRms(b,.39,.61));
+ const decayBalance=b=>20*Math.log10(windowRms(b,.78,.98)/windowRms(b,.39,.61));
+ const attackDelta=attackBalance(felt.b)-attackBalance(original.b),decayDelta=decayBalance(felt.b)-decayBalance(original.b);
+ if(!(attackDelta< -1&&decayDelta>1))throw Error('Gesture regression '+JSON.stringify({attackDelta,decayDelta}));
+ return {results,stress:stats,harmonics,attackDelta,decayDelta};
 };
 window.ready=true;
 </script>

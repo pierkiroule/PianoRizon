@@ -26,6 +26,7 @@ import {playEvents,delay} from './transport';
 import {captureEdition,wav24,download,type PCM} from './edition';
 import {renderFilm} from './film';
 import {previewPCM,renderMaster,type MasterSettings} from './mastering';
+import {renderStudioTexture} from './studioTexture';
 import {WorkPanel} from './WorkPanel';
 import {presetFragment,readPreset,normalizeStudy,type Study} from './collection';
 import {ALL as LEGACY_MORPHS,loadTone,normalizeMorph,type Morph} from './morph';
@@ -420,15 +421,22 @@ function App(){
   finally{transport.current=null;setBusy(false)}
  }
  function cancelTransport(){transport.current?.abort();panicSound();}
- async function prepareMaster(masterSettings:MasterSettings){const m=master.current;if(!m||transport.current||take.current)return;const controller=new AbortController();transport.current=controller;setBusy(true);setProcessedReady(false);m.pcm=null;setMasterInfo(i=>i?{...i,peak:undefined}:null);setWorkMessage('Production HD · résonances et équilibre…');try{const events=sequence(m.work.clips);
+ async function prepareMaster(masterSettings:MasterSettings){const m=master.current;if(!m||transport.current||take.current)return;const controller=new AbortController();transport.current=controller;setBusy(true);setProcessedReady(false);m.pcm=null;setMasterInfo(i=>i?{...i,peak:undefined}:null);setWorkMessage('Production HD · matière, résonances et équilibre…');try{const events=sequence(m.work.clips);
  const acoustic=events.some(e=>e.kind==='setting'&&e.morph.acoustic);
  let source=m.raw;m.resonances=undefined;m.mechanics=undefined;
  if(acoustic){
+  const textured=await renderStudioTexture(m.piano??m.raw,events,controller.signal);
+  if(textured!==(m.piano??m.raw)){
+   // Apply the studio rack to the piano, not to an independently imported
+   // ambience. Rebuild that mix from the untouched recording when present.
+   source=m.piano&&m.raw!==m.piano?await pianoMix(textured,events,true):textured;
+  }
+  controller.signal.throwIfAborted();
   const room=await renderPianoRoom(m.piano??m.raw,events,controller.signal);
   const resonance=await renderResonances(m.piano??m.raw,events,controller.signal);
   const mechanical=await renderMechanics(m.piano??m.raw,events,controller.signal);
   controller.signal.throwIfAborted();
-  const stems=[{key:'room',pcm:room,cap:.12},{key:'resonances',pcm:resonance,cap:.1585},{key:'mechanics',pcm:mechanical,cap:.0794}].flatMap(s=>s.pcm?[{...s,pcm:s.pcm}]:[]);
+  const stems=[{key:'room',pcm:room,cap:.12},{key:'resonances',pcm:resonance,cap:.20},{key:'mechanics',pcm:mechanical,cap:.0794}].flatMap(s=>s.pcm?[{...s,pcm:s.pcm}]:[]);
   if(stems.length){const result=mixAcousticStems(source,m.piano??m.raw,stems);source=result.mix;m.resonances=result.layers.resonances;m.mechanics=result.layers.mechanics;}
   else if(source.channels.length===2&&inspectAudio(source.channels).image==='Phase à vérifier')source=phaseGuard({...source,channels:source.channels.map(ch=>ch.slice())});
  }
@@ -525,7 +533,7 @@ function App(){
  <button disabled={waiting} onClick={()=>midiPicker.current?.click()}>＋ MIDI</button>
  <input hidden ref={midiPicker} type="file" accept=".mid,.midi,audio/midi" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void listen(f)}}/>
  </div>
- {failure?<small role="alert">{failure}</small>:<small role="status">{waiting?'Préparation du piano…':'Explorer•° · Piano simulé · MIDI traité sur cet appareil'}</small>}
+ {failure?<small role="alert">{failure}</small>:<small role="status">{waiting?'Préparation du piano…':original||mix===0?'Piano seul · référence':'Avec O•° · Texture studio'}</small>}
  </section>}
  <div className="sun-panel">
  <div className="stage sculpture-stage" ref={stage}>

@@ -1,5 +1,6 @@
 import {roomImpulse,roomKind,type RoomKind} from './acousticSpace';
 import {demoVoicing} from './demoVoicing';
+import {StudioTexture,studioTextureParams} from './studioTexture';
 import {preloadMechanics} from './mechanics';
 import {AcousticLayer,preloadResonances} from './acousticLayer';
 import {AcousticMidi} from './acousticMidi';
@@ -59,6 +60,7 @@ export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode
  const out=c.createGain();out.gain.value=.78;out.connect(destination);
  const voices=new Set<Voice>();
  const positions=new Map<StereoPannerNode,number>();
+ let texture:ReturnType<typeof studioTextureParams>|undefined;
  let spread=.16;
  const reflection=c.createGain(),reflectionFilter=c.createBiquadFilter();
  reflectionFilter.type='lowpass';reflectionFilter.frequency.value=4700;
@@ -74,7 +76,8 @@ export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode
  middle.type='peaking';middle.frequency.value=700;middle.Q.value=.75;
  presence.type='peaking';presence.frequency.value=2400;presence.Q.value=.9;
  air.type='highshelf';air.frequency.value=4200;
- tone.connect(bass).connect(body).connect(middle).connect(presence).connect(air).connect(level).connect(pan).connect(out);
+ const rack=new StudioTexture(c,pan);
+ tone.connect(bass).connect(body).connect(middle).connect(presence).connect(air).connect(level).connect(rack.input);pan.connect(out);
  const hp=c.createBiquadFilter(),lp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=160;lp.type='lowpass';lp.frequency.value=5200;
  pan.connect(hp).connect(lp);const space=new DemoRoom(c,lp,out);pan.connect(reflection).connect(reflectionFilter);
  let volume=100,expression=127,pedal=false;
@@ -104,38 +107,46 @@ export function instrument(c:BaseAudioContext,zones:Zone[],destination:AudioNode
   src.loop=false;
   const position=c.createStereoPanner();const keyPosition=Math.max(-1,Math.min(1,(n-64)/43))*(n<45?.42:1);
   position.pan.value=keyPosition*spread;positions.set(position,keyPosition);
-  filter.frequency.value=10000*(.18+.82*v/127);src.connect(filter).connect(g).connect(position).connect(tone);
-  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(.72*z.trim*(v/127)**.85/Math.sqrt(1+voices.size*.12),t+.009);
-  g.gain.setTargetAtTime(0,t+.009,5);
+  const hammer=texture?.hammer??1,attack=.009+((texture?.attack??.009)-.009)*(1-.20*v/127);
+  const cutoff=10000*(.18+.82*v/127)*hammer;
+  filter.frequency.setValueAtTime(attack>.023?cutoff*.60:cutoff,t);
+  if(attack>.023)filter.frequency.setTargetAtTime(cutoff,t+.006,attack*.48);
+  src.connect(filter).connect(g).connect(position).connect(tone);
+  const amplitude=.72*z.trim*(v/127)**.85/Math.sqrt(1+voices.size*.12);
+  g.gain.setValueAtTime(0,t);
+  if(attack>.023)g.gain.linearRampToValueAtTime(amplitude*.25,t+attack*.48);
+  g.gain.linearRampToValueAtTime(amplitude,t+attack);g.gain.setTargetAtTime(0,t+attack,5);
   const a:Voice={key:n,held:true,release(fast,now){
    if(!voices.delete(a))return;
-   g.gain.cancelAndHoldAtTime(now);g.gain.setTargetAtTime(0,now,fast?.012:.065);
-   try{src.stop(now+(fast?.09:.48));}catch{}
+   const release=fast?.012:texture?.release??.065;
+   g.gain.cancelAndHoldAtTime(now);g.gain.setTargetAtTime(0,now,release);
+   try{src.stop(now+(fast?.09:release*7.4));}catch{}
   }};
   src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();position.disconnect();positions.delete(position);};
   voices.add(a);src.start(t);src.stop(t+45);return true;
  }
  function configure(m:Morph,mix:number,t=c.currentTime){
+  texture=studioTextureParams(m,mix);rack.configure(m,mix,t);
   const v=demoVoicing(m,mix),set=(param:AudioParam,value:number)=>param.setTargetAtTime(value,t,.045);
   set(bass.gain,v.bass);set(body.gain,v.low);set(middle.gain,v.mid);set(presence.gain,v.presence);set(air.gain,v.air);
   set(tone.frequency,v.cutoff);set(out.gain,.78*v.trim);
   spread=v.width;for(const [p,key] of positions)set(p.pan,key*spread);
   set(reflection.gain,v.reflection);space.configure(m,v.room,t);
  }
- return {send,configure,dispose(){for(const a of voices)a.release(true,c.currentTime);space.dispose();tone.disconnect();bass.disconnect();body.disconnect();middle.disconnect();presence.disconnect();air.disconnect();level.disconnect();pan.disconnect();hp.disconnect();lp.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
+ return {send,configure,dispose(){for(const a of voices)a.release(true,c.currentTime);space.dispose();rack.dispose();tone.disconnect();bass.disconnect();body.disconnect();middle.disconnect();presence.disconnect();air.disconnect();level.disconnect();pan.disconnect();hp.disconnect();lp.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
 }
 
-// A single compressor with fixed makeup preserves dynamics and A/B consistency.
-// A final soft peak ceiling is independent of the selected O and prevents sample
-// clipping even during loud chords. No time-varying levelling of quiet passages.
+// Musical bus compression with fixed makeup, followed by a fast peak compressor
+// and an independent soft ceiling. No time-varying levelling of quiet passages.
 export function demoOutput(c:BaseAudioContext,destination:AudioNode){
- const master=c.createGain(),limiter=c.createDynamicsCompressor(),headroom=c.createGain(),scale=c.createGain(),guard=c.createWaveShaper();
+ const pianoBus=c.createGain(),master=c.createGain(),limiter=c.createDynamicsCompressor(),headroom=c.createGain(),peakLimiter=c.createDynamicsCompressor(),scale=c.createGain(),guard=c.createWaveShaper();
  limiter.threshold.value=-16;limiter.knee.value=16;limiter.ratio.value=3.0;limiter.attack.value=.004;limiter.release.value=.19;
  headroom.gain.value=3.0;scale.gain.value=.25;
+ peakLimiter.threshold.value=-3;peakLimiter.knee.value=3;peakLimiter.ratio.value=12;peakLimiter.attack.value=.001;peakLimiter.release.value=.085;
  guard.curve=Float32Array.from({length:4097},(_,i)=>{const a=(i-2048)/512,v=Math.abs(a);return v<=.82?a:Math.sign(a)*(.82+.10*Math.tanh((v-.82)/.10));});
  guard.oversample='2x';
- master.connect(limiter).connect(headroom).connect(scale).connect(guard).connect(destination);
- return {master,limiter,headroom,guard,dispose(){master.disconnect();limiter.disconnect();headroom.disconnect();scale.disconnect();guard.disconnect();}};
+ pianoBus.connect(master);master.connect(limiter).connect(headroom).connect(peakLimiter).connect(scale).connect(guard).connect(destination);
+ return {pianoBus,master,limiter,headroom,guard,configure(m:Morph,mix:number,t=c.currentTime){pianoBus.gain.setTargetAtTime(studioTextureParams(m,mix).trim,t,.06)},dispose(){pianoBus.disconnect();master.disconnect();limiter.disconnect();headroom.disconnect();peakLimiter.disconnect();scale.disconnect();guard.disconnect();}};
 }
 
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
@@ -147,14 +158,14 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  function levels(){left.getFloatTimeDomainData(leftData);right.getFloatTimeDomainData(rightData);let sum=0,peak=0;for(let i=0;i<leftData.length;i++){
   const l=leftData[i],r=rightData[i];sum+=(l*l+r*r)*.5;peak=Math.max(peak,Math.abs(l),Math.abs(r));
  }return {rmsDb:20*Math.log10(Math.max(1e-8,Math.sqrt(sum/leftData.length))),peakDb:20*Math.log10(Math.max(1e-8,peak))};}
- const synth=instrument(c,await cache,master);
- const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
+ const synth=instrument(c,await cache,output.pianoBus);
+ const layer=new AcousticLayer(c,await preloadResonances(c),output.pianoBus,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
  let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
  let lastTick=0,lateTicks=0;
  let profile:Morph,mix=0;
  const pedals=new Set<number>(),keys=new Map<number,number>();
- function configure(m:Morph,x:number){profile=m;mix=x;engine.configure({...m,arp:'off'},x);synth.configure(m,x);layer.configure({...m,reverb:0,micDistance:0},x*.75);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x},master)}
+ function configure(m:Morph,x:number){profile=m;mix=x;output.configure(m,x);engine.configure({...m,arp:'off'},x);synth.configure(m,x);layer.configure({...m,reverb:0,micDistance:0},x*.90);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x},master)}
  function clear(){layer.reset();engine.panic();keys.clear();pedals.clear();silence()}
  function pause(){
   if(timer)position=performance.now()-start;
