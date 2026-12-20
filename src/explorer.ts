@@ -22,7 +22,7 @@ async function piano(c:AudioContext){
 type Voice={key:number,held:boolean,release:(fast:boolean)=>void};
 function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  const out=c.createGain(),limit=c.createDynamicsCompressor();
- out.gain.value=.78;
+ out.gain.value=.65;
  limit.threshold.value=-5;limit.ratio.value=3;limit.attack.value=.003;
  out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
@@ -33,7 +33,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  reflection.gain.value=0;
  const taps=[[.019,-.85,.55],[.031,.85,.48],[.047,-.45,.27],[.063,.45,.22]];
  for(const [seconds,side,amount] of taps){const d=c.createDelay(.1),p=c.createStereoPanner(),g=c.createGain();d.delayTime.value=seconds;p.pan.value=side;g.gain.value=amount;reflectionFilter.connect(d).connect(p).connect(g).connect(out);}
- const sourceGain=c.createGain();sourceGain.gain.value=2.2;
+ const sourceGain=c.createGain();sourceGain.gain.value=1.25;
  const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),body=c.createBiquadFilter(),wet=c.createGain();
  tone.type='lowpass';tone.Q.value=.15;body.type='lowshelf';body.frequency.value=320;
  tone.frequency.value=9500;wet.gain.value=.12;
@@ -88,13 +88,13 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   clarity.gain.setTargetAtTime(-1.8*x,t,.08);
   softness.gain.setTargetAtTime(-2.6*x,t,.08);
   tone.frequency.setTargetAtTime(11000*Math.pow(0.20,x*felt)*Math.pow(.82,x*distance),t,.045);
-  sourceGain.gain.setTargetAtTime(2.2*(1+.45*x*felt),t,.08);
+  sourceGain.gain.setTargetAtTime(1.25*(1+.15*x*felt),t,.08);
   body.gain.setTargetAtTime(x*((m.presence??.5)-.25)*6,t,.045);
   spread=.12+x*(.58+.30*Math.abs(m.pan??.65));
   for(const [p,key] of positions)p.pan.setTargetAtTime(key*spread,t,.06);
-  reflection.gain.setTargetAtTime(x*(.19+.38*distance),t,.08);
+  reflection.gain.setTargetAtTime(x*(.12+.25*distance),t,.08);
   wet.gain.setTargetAtTime(1,t,.08);
-  space.configure(m,x*(.28+.56*m.reverb/127),t);
+  space.configure(m,x*(.20+.40*m.reverb/127),t);
  }
  return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();space.dispose();sourceGain.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
 }
@@ -102,9 +102,10 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const master=c.createGain(),limiter=c.createDynamicsCompressor();
- master.gain.value=1.35;limiter.threshold.value=-3;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.002;limiter.release.value=.15;
+ master.gain.value=.85;limiter.threshold.value=-5;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.001;limiter.release.value=.15;
  const ceiling=c.createWaveShaper();ceiling.curve=Float32Array.from({length:4097},(_,i)=>{const x=(i-2048)/2048,a=Math.abs(x);return Math.sign(x)*(a<=.85?a:.85+.13*Math.tanh((a-.85)/.13));});
- master.connect(limiter).connect(ceiling).connect(c.destination);
+ const headroom=c.createGain();headroom.gain.value=.85;
+ master.connect(limiter).connect(headroom).connect(ceiling).connect(c.destination);
  const synth=instrument(c,await cache,master);
  const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
@@ -142,6 +143,6 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
   if(id!==version)return;
   hits=readMidi(new Uint8Array(data));position=cursor=0;play();
- },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();ceiling.disconnect()}};
+ },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();headroom.disconnect();ceiling.disconnect()}};
 }
 
