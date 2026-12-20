@@ -107,7 +107,9 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  
  const headroom=c.createGain();headroom.gain.value=2.2;
  const outputGuard=c.createDynamicsCompressor();outputGuard.threshold.value=-2;outputGuard.knee.value=0;outputGuard.ratio.value=20;outputGuard.attack.value=.001;outputGuard.release.value=.12;
- master.connect(limiter).connect(headroom).connect(outputGuard).connect(c.destination);
+ const meter=c.createAnalyser();meter.fftSize=2048;const meterData=new Float32Array(meter.fftSize);
+ master.connect(limiter).connect(headroom).connect(outputGuard).connect(meter).connect(c.destination);
+ function levels(){meter.getFloatTimeDomainData(meterData);let sum=0,peak=0;for(const v of meterData){sum+=v*v;peak=Math.max(peak,Math.abs(v));}return {rmsDb:20*Math.log10(Math.max(1e-8,Math.sqrt(sum/meterData.length))),peakDb:20*Math.log10(Math.max(1e-8,peak))};}
  const synth=instrument(c,await cache,master);
  const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
@@ -139,12 +141,12 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   for(let i=0;i<cursor;i++)if(hits[i].n===-1){const {ch,v}=hits[i];if(v>=64)pedals.add(ch);else pedals.delete(ch)}
   engine.sustain(!!pedals.size);layer.sustain(!!pedals.size);airPedal(!!pedals.size);tick();
  }
- return {configure,pause,play,diagnostics:()=>({lateTicks,limiterReduction:limiter.reduction}),async load(source:string|File){
+ return {configure,pause,play,diagnostics:()=>({lateTicks,limiterReduction:limiter.reduction,...levels()}),async load(source:string|File){
   const id=++version;pause();
   if(typeof source!=='string'&&source.size>4194304)throw Error('Fichier trop lourd. Maximum 4 Mo.');
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
   if(id!==version)return;
   hits=readMidi(new Uint8Array(data));position=cursor=0;play();
- },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();headroom.disconnect();outputGuard.disconnect()}};
+ },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();headroom.disconnect();outputGuard.disconnect();meter.disconnect()}};
 }
 
