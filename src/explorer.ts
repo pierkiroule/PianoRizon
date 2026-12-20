@@ -1,3 +1,4 @@
+import {AcousticLayer,preloadResonances} from './acousticLayer';
 import {NativeMorph} from './nativeMorph';
 import type {Morph} from './morph';
 import {readMidi,type Hit} from './demoMidi';
@@ -98,12 +99,13 @@ function instrument(c:AudioContext,zones:Zone[]){
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const synth=instrument(c,await cache);
- const engine=new NativeMorph(synth,(n,v)=>signal(n,v,true));
+ const layer=new AcousticLayer(c,await preloadResonances(c),c.destination);
+ const engine=new NativeMorph(synth,(n,v)=>{signal(n,v,true);layer.note(n,v);layer.off(n,c.currentTime+.18)});
  let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
  let profile:Morph,mix=0;
  const pedals=new Set<number>(),keys=new Map<number,number>();
- function configure(m:Morph,x:number){profile=m;mix=x;engine.configure(m,x);if(timer)configureAir(m)}
- function clear(){engine.panic();keys.clear();pedals.clear();silence()}
+ function configure(m:Morph,x:number){profile=m;mix=x;engine.configure(m,x);layer.configure(m,x);if(timer)configureAir(m)}
+ function clear(){layer.reset();engine.panic();keys.clear();pedals.clear();silence()}
  function pause(){
   if(timer)position=performance.now()-start;
   clearInterval(timer);timer=0;clear();
@@ -112,9 +114,9 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   const elapsed=performance.now()-start;
   while(cursor<hits.length&&hits[cursor].time<=elapsed){
    const {ch,n,v}=hits[cursor++];
-   if(n===-1){if(v>=64)pedals.add(ch);else pedals.delete(ch);engine.sustain(!!pedals.size);airPedal(!!pedals.size)}
-   else if(v){keys.set(n,ch);engine.on(n,v);signal(n,v);airNote(n,v)}
-   else if(keys.get(n)===ch){keys.delete(n);engine.off(n);airRelease(n)}
+   if(n===-1){if(v>=64)pedals.add(ch);else pedals.delete(ch);engine.sustain(!!pedals.size);layer.sustain(!!pedals.size);airPedal(!!pedals.size)}
+   else if(v){keys.set(n,ch);engine.on(n,v);layer.note(n,v);signal(n,v);airNote(n,v)}
+   else if(keys.get(n)===ch){keys.delete(n);engine.off(n);layer.off(n);airRelease(n)}
   }
   if(elapsed>hits.at(-1)!.time+1200){clear();cursor=0;start=performance.now();configure(profile,mix)}
  }
@@ -123,7 +125,7 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   void c.resume();start=performance.now()-position;
   timer=window.setInterval(tick,10);configure(profile,mix);
   for(let i=0;i<cursor;i++)if(hits[i].n===-1){const {ch,v}=hits[i];if(v>=64)pedals.add(ch);else pedals.delete(ch)}
-  engine.sustain(!!pedals.size);airPedal(!!pedals.size);tick();
+  engine.sustain(!!pedals.size);layer.sustain(!!pedals.size);airPedal(!!pedals.size);tick();
  }
  return {configure,pause,play,async load(source:string|File){
   const id=++version;pause();
@@ -131,6 +133,6 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
   if(id!==version)return;
   hits=readMidi(new Uint8Array(data));position=cursor=0;play();
- },dispose(){version++;pause();synth.dispose()}};
+ },dispose(){version++;pause();layer.dispose();synth.dispose()}};
 }
 

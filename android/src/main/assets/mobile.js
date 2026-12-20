@@ -59,8 +59,10 @@
   const rate=api.record(Number(id.slice(7)))
   if(rate<1)throw Error('Entrée stéréo USB indisponible. Vérifie le câble et ferme les autres applications audio.')
   try{
+   const recordStart=performance.now()
    await new Promise(r=>setTimeout(r,200))
    signal.throwIfAborted()
+   const replayOffsetMs=performance.now()-recordStart
    await replay()
    await new Promise(r=>setTimeout(r,tail))
    signal.throwIfAborted()
@@ -80,7 +82,7 @@
     if(pos%262144===0)await new Promise(r=>setTimeout(r,0))
    }
    if(!Number.isFinite(peak)||peak<.00005)throw Error('Signal USB silencieux ou invalide.')
-   return {rate,frames,channels,peak}
+   return {rate,frames,channels,peak,replayOffsetMs}
   }finally{api.clear()}
  }
  let saving=false

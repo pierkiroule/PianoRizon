@@ -74,7 +74,7 @@ export function WorkPanel(p:Props){
  {ready&&<><small>{device?'✓ '+(ports.find(d=>d.deviceId===device)?.label||'Entrée sélectionnée'):'Recherche automatique du piano USB'}</small>
  <button className="primary" disabled={lock||!clip||captureDuration>180000} onClick={()=>void capture()}>{reading?'Détection…':busy?'Capture en cours…':'Créer mon audio HD'}</button>
  <small>Production HD automatique : capture intégrale puis rejeux sélectifs des registres. Durée jusqu’à quatre lectures ou davantage en cas de nouvelle capture.</small>
- <small>Coupe les autres sons et tout retour micro. La stéréo est vérifiée avant sauvegarde. Tu pourras ajouter l’ambiance après la capture.</small>
+ <small>Coupe les autres sons et tout retour micro. La source USB est vérifiée ; une image stéréo peut ensuite être reconstruite. Tu pourras ajouter l’ambiance après la capture.</small>
  {ports.some(d=>d.label)&&<details className="usb-help" open={manual}><summary>Entrée audio</summary>
  <select aria-label="Entrée audio du piano" disabled={lock} value={device} onChange={e=>{
    const id=e.target.value;selectDevice(id);setNotice('');
@@ -91,7 +91,7 @@ export function WorkPanel(p:Props){
   <details><summary>Conserver · prises MIDI et O•°</summary><div className="work-actions">
  <button disabled={lock||!clip} onClick={()=>download(new Blob([JSON.stringify(work)],{type:'application/json'}),'Improvisations.morpho.json')}>Sauvegarder avec les Orizons</button>
  <button disabled={lock} onClick={()=>file.current?.click()}>Restaurer</button><input ref={file} type="file" accept=".json" hidden onChange={e=>void importWork(e.target.files?.[0])}/>
- {clip&&<button disabled={lock} onClick={()=>{if(confirm('Supprimer cette prise ?')){void archive(clip.id,null).catch(()=>setNotice("Suppression audio impossible."));localStorage.removeItem("pianorizon-recipe-"+clip.id);change({...work,clips:work.clips.filter(c=>c.id!==clip.id)});p.choose('');}}}>Supprimer cette prise</button>}
+ {clip&&<button disabled={lock} onClick={()=>{if(confirm('Supprimer cette prise ?')){void archive(clip.id).then(async raw=>{for(const key of raw?.registers??[])await archive(key,null);await archive(clip.id,null);}).catch(()=>setNotice("Suppression audio impossible."));localStorage.removeItem("pianorizon-recipe-"+clip.id);change({...work,clips:work.clips.filter(c=>c.id!==clip.id)});p.choose('');}}}>Supprimer cette prise</button>}
  <button disabled={lock||!p.canUndo} onClick={p.undo}>Annuler</button></div><small>Le fichier MIDI conserve les notes et le sustain. La sauvegarde complète inclut la morphose et ses variations.</small></details>
  </div>
 </section>;

@@ -113,7 +113,7 @@ export function scoreTouch(c:BaseAudioContext,out:AudioNode,s:Scene,events:Event
   if(e.kind==='on'||e.kind==='off')layer.hit(e.n,e.v,.2+e.t/1000,mix,e.kind==='off')
  }
 }
-export async function masterLevel(pcm:PCM,signal:AbortSignal):Promise<PCM>{
+export async function masterLevel(pcm:PCM,signal:AbortSignal,target?:number):Promise<PCM>{
  signal.throwIfAborted()
  const worker=new Worker(new URL('./level.worker.ts',import.meta.url),{type:'module'})
  return new Promise<PCM>((resolve,reject)=>{
@@ -123,6 +123,6 @@ export async function masterLevel(pcm:PCM,signal:AbortSignal):Promise<PCM>{
   worker.onerror=()=>{done();reject(Error('Mesure audio interrompue.'))}
   worker.onmessage=({data})=>{done();if(data.error)reject(Error(data.error));else resolve(data)}
   const channels=pcm.channels.map(ch=>ch.slice())
-  worker.postMessage({channels,rate:pcm.rate},channels.map(ch=>ch.buffer))
+  worker.postMessage({channels,rate:pcm.rate,target},channels.map(ch=>ch.buffer))
  })
 }

@@ -1,3 +1,4 @@
+import {AcousticMidi} from './acousticMidi.ts';
 import {balanceFactor,balanceKey} from './equilibre.ts';
 import {particles} from './particles.ts';
 import {Listening} from './listening.ts';
@@ -392,16 +393,18 @@ class Bank{
 export class NativeMorph{
  private ear=new Listening();
  private banks:[Bank,Bank];
+ private acoustic:AcousticMidi;private acousticMode=false;
  setBalance(m:Morph,value:number){
   for(const b of this.banks)b.trims.set(balanceKey(m),value);
  }
 
- setReliefLevel(v:number){for(const b of this.banks)b.trimRelief(v);}
- setCaptureLevel(v:number){for(const b of this.banks)b.captureFactor=v;}
+ setReliefLevel(v:number){this.acoustic.relief=v;for(const b of this.banks)b.trimRelief(v);}
+ setCaptureLevel(v:number){this.acoustic.capture=v;for(const b of this.banks)b.captureFactor=v;}
  private index=0;
  private pedal=false;
  private used=[false,false];
  constructor(midi:Pick<PianoMidi,'send'>,response?:(n:number,v:number)=>void){
+   this.acoustic=new AcousticMidi(midi,response);
    const channels=[8,9,11,12,13,14];
    const alternate={send:(d:number[])=>{
      const channel=channels[(d[0]&15)-1];
@@ -410,6 +413,8 @@ export class NativeMorph{
    this.banks=[new Bank(midi,response,this.ear),new Bank(alternate,response,this.ear)];
  }
  configure(m:Morph,mix:number){
+   if(!!m.acoustic!==this.acousticMode){this.panic();this.acousticMode=!!m.acoustic;}
+   if(this.acousticMode){this.acoustic.configure(m,mix);return;}
    if(m.midiOff)mix=0;
    const current=this.banks[this.index];
    if(current.changes(m)&&current.sounding){
@@ -424,17 +429,19 @@ export class NativeMorph{
    this.used[this.index]=true;
    if(changed&&this.pedal)bank.sustain(true);
  }
- on(n:number,v:number,direct=false){if(n<21||n>108)return;this.ear.on(n,v,performance.now());this.banks[this.index].on(n,v,direct);}
+ on(n:number,v:number,direct=false){if(n<21||n>108)return;if(this.acousticMode){this.acoustic.on(n,v);return;}this.ear.on(n,v,performance.now());this.banks[this.index].on(n,v,direct);}
  off(n:number){
+   if(this.acousticMode){this.acoustic.off(n);return;}
    this.ear.off(n,performance.now());this.banks[this.index].off(n);
    if(this.used[1-this.index])this.banks[1-this.index].off(n);
  }
  sustain(on:boolean){
+   if(this.acousticMode){this.acoustic.sustain(on);return;}
    this.ear.pedal(on);this.pedal=on;
    this.banks.forEach((b,i)=>{if(this.used[i])b.sustain(on);});
  }
  panic(){
-   this.ear.reset();this.pedal=false;
+   this.acoustic.panic();this.ear.reset();this.pedal=false;
    this.banks.forEach((b,i)=>{if(this.used[i])b.panic();});
  }
 }

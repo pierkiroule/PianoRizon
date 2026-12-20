@@ -1,8 +1,8 @@
-import {inspectAudio} from './quality';
+import {inspectAudio} from './quality.ts';
 import {room,scoreTouch,masterLevel,type Scene} from './scene.ts'
 import type {Event} from './score.ts'
 import type {PCM} from './edition';
-export type MasterSettings={scene?:Scene;spatial?:boolean;warmth:number;air:number;space:number;width:number;dynamics:number;level:number};
+export type MasterSettings={professional?:boolean;scene?:Scene;spatial?:boolean;warmth:number;air:number;space:number;width:number;dynamics:number;level:number};
 export const MASTER_PRESETS:Record<string,MasterSettings>={
  Cristal:{warmth:-1.5,air:3,space:6,width:110,dynamics:12,level:-20},
  Présence:{warmth:.5,air:1,space:3,width:98,dynamics:45,level:-17},
@@ -81,7 +81,7 @@ export async function renderMaster(raw:PCM,s:MasterSettings,signal:AbortSignal,e
  comp.connect(c.destination);src.start();
  const out=await c.startRendering();check(signal);
  const result=finishMaster({rate:out.sampleRate,frames:out.length,channels:Array.from({length:n},(_,i)=>out.getChannelData(i)),peak:0},s);
- return s.scene?masterLevel(result,signal):result;
+ return s.scene||s.professional?masterLevel(result,signal,s.professional?-20:undefined):result;
 }
 // Output-only preview. No microphone, USB input, MIDI scheduling or capture graph.
 export async function previewPCM(pcm:PCM,signal:AbortSignal,progress:(ms:number)=>void,onStart:()=>void):Promise<void>{

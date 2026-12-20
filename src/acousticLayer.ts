@@ -1,0 +1,106 @@
+import {acousticParams} from './acousticRecipe.ts';
+import {compileAcousticScore} from './acousticMidi.ts';
+import type {Morph} from './morph.ts';
+import type {Event} from './score.ts';
+import type {PCM} from './edition.ts';
+
+export const ROOTS=[21,27,33,39,45,51,57,63,69,75,81,87,93,99,105,108] as const;
+export function closestRoot(n:number){return ROOTS.reduce((a,b)=>Math.abs(n-b)<Math.abs(n-a)?b:a);}
+export function notePan(n:number,width:number){
+ // Low keys at the left, upper keys at the right; bass remains close to centre.
+ if(width===0)return 0;
+ return Math.max(-.72,Math.min(.72,(n-63)/45*.72))*width*(n<45?.65:1);
+}
+type Bank=Map<number,AudioBuffer>;
+let bank:Promise<Bank>|undefined;
+export function preloadResonances(c:BaseAudioContext){
+ bank??=Promise.all(ROOTS.map(async n=>{
+  const r=await fetch('./resonances/'+n+'.flac');
+  if(!r.ok)throw Error('Banque de résonances indisponible.');
+  return [n,await c.decodeAudioData(await r.arrayBuffer())] as const;
+ })).then(entries=>new Map(entries)).catch(e=>{bank=undefined;throw e;});
+ return bank;
+}
+type Voice={n:number;source:AudioBufferSourceNode;gain:GainNode;pan:StereoPannerNode;filter:BiquadFilterNode;down:boolean;stopped:boolean;end:number};
+export class AcousticLayer{
+ private input:GainNode;private output:GainNode;private room:GainNode;private echo:GainNode;private chorus:GainNode;private echoDelay:DelayNode;
+ private voices=new Set<Voice>();private byKey=new Map<number,Voice>();private pedal=false;
+ private m:Morph|null=null;private mix=0;private tuning=440;private lfo:OscillatorNode;
+ readonly c:BaseAudioContext;private bank:Bank;
+ constructor(c:BaseAudioContext,bank:Bank,destination:AudioNode){
+  this.c=c;this.bank=bank;
+  const input=this.input=c.createGain(),out=this.output=c.createGain();out.gain.value=0;
+  const hp=c.createBiquadFilter();hp.type='highpass';hp.frequency.value=55;
+  input.connect(hp).connect(out);
+  const room=this.room=c.createGain();room.gain.value=0;
+  // Virtual near/far microphones: asymmetric early reflections, no inverted copies.
+  for(const [ms,pan,gain] of [[13,-.55,.29],[23,.61,.25],[43,-.35,.17],[67,.42,.13]]){
+   const d=c.createDelay(.1);d.delayTime.value=ms/1000;const p=c.createStereoPanner();p.pan.value=pan;
+   const g=c.createGain();g.gain.value=gain;hp.connect(d).connect(p).connect(g).connect(room);
+  }
+  room.connect(out);
+  this.echo=c.createGain();this.echo.gain.value=0;this.echoDelay=c.createDelay(.85);this.echoDelay.delayTime.value=.32;
+  hp.connect(this.echoDelay).connect(this.echo).connect(out);
+  this.chorus=c.createGain();this.chorus.gain.value=0;
+  const mod=c.createDelay(.045);mod.delayTime.value=.019;
+  this.lfo=c.createOscillator();this.lfo.frequency.value=.26;
+  const amount=c.createGain();amount.gain.value=.002;this.lfo.connect(amount).connect(mod.delayTime);this.lfo.start();
+  hp.connect(mod).connect(this.chorus).connect(out);
+  const guard=c.createDynamicsCompressor();guard.threshold.value=-16;guard.knee.value=12;guard.ratio.value=3;guard.attack.value=.012;guard.release.value=.16;
+  out.connect(guard).connect(destination);
+ }
+ configure(m:Morph,mix:number,t=this.c.currentTime){
+  this.m=m;this.mix=mix;
+  const p=acousticParams(m,mix),set=(param:AudioParam,v:number)=>param.setTargetAtTime(v,t,.035);
+  set(this.output.gain,m.acoustic?p.level:0);set(this.room.gain,p.room*.50+p.distance*.36);
+  set(this.echo.gain,p.echo*.19);set(this.chorus.gain,p.chorus*.16);set(this.echoDelay.delayTime,Math.max(.08,Math.min(.8,m.delay||.32)));
+  for(const v of this.voices){if(v.end<=t)continue;set(v.pan.pan,notePan(v.n,p.width));set(v.filter.frequency,4200-p.felt*2350-p.distance*600);}
+ }
+ tune(hz:number){this.tuning=hz;}
+ note(n:number,velocity:number,t=this.c.currentTime){
+  if(!this.m?.acoustic||this.mix<=.001||!this.m.presence||n<21||n>108)return;
+  for(const v of this.voices)if(v.end<=t){this.voices.delete(v);if(this.byKey.get(v.n)===v)this.byKey.delete(v.n);}
+  const old=this.byKey.get(n);if(old)this.release(old,t,.12);
+  if(this.voices.size>=32){const victim=[...this.voices].find(v=>!v.down)??this.voices.values().next().value;if(victim){this.release(victim,t,.05);this.voices.delete(victim);}}
+  const root=closestRoot(n),buffer=this.bank.get(root);if(!buffer)return;
+  const source=this.c.createBufferSource(),gain=this.c.createGain(),pan=this.c.createStereoPanner(),filter=this.c.createBiquadFilter();
+  const p=acousticParams(this.m,this.mix);
+  source.buffer=buffer;source.playbackRate.value=2**((n-root)/12)*this.tuning/440;
+  filter.type='lowpass';filter.frequency.value=4200-p.felt*2350-p.distance*600;filter.Q.value=.55;
+  pan.pan.value=notePan(n,p.width);
+  // A deliberately quiet, attackless layer with voice-count compensation.
+  const amp=.16*Math.pow(velocity/127,1.25)/Math.sqrt(1+this.voices.size*.22);
+  gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(amp,t+.075);
+  source.connect(gain).connect(filter).connect(pan).connect(this.input);
+  const v:Voice={n,source,gain,pan,filter,down:true,stopped:false,end:t+buffer.duration/source.playbackRate.value};
+  this.voices.add(v);this.byKey.set(n,v);
+  source.onended=()=>{this.voices.delete(v);if(this.byKey.get(n)===v)this.byKey.delete(n);source.disconnect();gain.disconnect();filter.disconnect();pan.disconnect();};
+  source.start(t);
+ }
+ off(n:number,t=this.c.currentTime){const v=this.byKey.get(n);if(!v)return;v.down=false;if(!this.pedal)this.release(v,t,.24);}
+ sustain(on:boolean,t=this.c.currentTime){this.pedal=on;if(!on)for(const v of this.voices)if(!v.down)this.release(v,t,.29);}
+ private release(v:Voice,t:number,seconds:number){
+  if(v.stopped||v.end<=t)return;v.stopped=true;v.down=false;
+  v.gain.gain.cancelScheduledValues(t);v.gain.gain.setTargetAtTime(0,t,seconds/4);
+  v.end=Math.min(v.end,t+seconds);try{v.source.stop(v.end);}catch{}
+ }
+ dispose(){this.reset();try{this.lfo.stop();}catch{}this.output.disconnect();this.input.disconnect();}
+ reset(t=this.c.currentTime){this.pedal=false;for(const v of this.voices)this.release(v,t,.035);this.byKey.clear();}
+}
+export async function renderResonances(raw:PCM,events:Event[],signal:AbortSignal):Promise<PCM|null>{
+ if(!events.some(e=>e.kind==='setting'&&e.morph.acoustic&&e.mix>0&&(e.morph.presence??0)>0))return null;
+ signal.throwIfAborted();const c=new OfflineAudioContext(2,raw.frames,raw.rate),samples=await preloadResonances(c);
+ signal.throwIfAborted();const layer=new AcousticLayer(c,samples,c.destination);
+ const offset=(raw.replayOffsetMs??200)/1000;
+ for(const e of compileAcousticScore(events)){
+  const t=offset+e.t/1000;if(t>=raw.frames/raw.rate)break;
+  if(e.kind==='setting')layer.configure(e.morph,e.mix,t);
+  else if(e.kind==='on')layer.note(e.n,e.v,t);
+  else if(e.kind==='off')layer.off(e.n,t);
+  else if(e.kind==='pedal')layer.sustain(e.on,t);
+  else layer.sustain(false,t);
+ }
+ const b=await c.startRendering();signal.throwIfAborted();
+ const channels=[b.getChannelData(0),b.getChannelData(1)];let peak=0;for(const ch of channels)for(const x of ch)peak=Math.max(peak,Math.abs(x));
+ return {rate:raw.rate,frames:raw.frames,channels,peak,replayOffsetMs:raw.replayOffsetMs};
+}

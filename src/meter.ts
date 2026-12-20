@@ -56,11 +56,12 @@ export function truePeak(channels:Float32Array[]){
  }
  return peak
 }
-export function finalize(channels:Float32Array[],rate:number){
+export function finalize(channels:Float32Array[],rate:number,target=-16){
  const start=integrated(channels,rate)
  if(!Number.isFinite(start))throw Error('Signal trop faible pour mesurer le niveau intégré.')
  // Preserve dynamics. The peak ceiling takes precedence over loudness.
- const gain=Math.min(10**(Math.min(12,-16-start)/20),10**(-1.6/20)/truePeak(channels))
+ const measuredPeak=truePeak(channels)
+ const gain=Math.min(10**(Math.min(12,target-start)/20),10**(-1.6/20)/measuredPeak)
  let peak=0,energy=0,mono=0
  const [l,r=l]=channels
  for(let i=0;i<l.length;i++){
@@ -68,5 +69,5 @@ export function finalize(channels:Float32Array[],rate:number){
   peak=Math.max(peak,Math.abs(a),Math.abs(b))
   energy+=a*a+b*b;mono+=(a+b)**2
  }
- return {channels,rate,frames:l.length,peak,analysis:{lufs:integrated(channels,rate),tp:2*db(truePeak(channels)),monoLoss:db(mono/(2*energy))}}
+ return {channels,rate,frames:l.length,peak,analysis:{lufs:integrated(channels,rate),tp:2*db(measuredPeak*gain),monoLoss:db(mono/(2*energy))}}
 }

@@ -43,3 +43,7 @@ Version 0.16.0 — alpha. Le test USB-MIDI / Audio sur le CLP-825 et les exports
 Le jeu direct et les démos MIDI partagent le même moteur. Les 32 dernières attaques groupées servent à situer le toucher. Le moteur compare aussi les quatre dernières intensités. Les réponses se font plus discrètes dans les passages denses et sous une pédale très chargée. Archipel et Pulsar rapprochent leurs intervalles de la pulsation quand elle est régulière. Vestige laisse passer une fin de phrase très diminuée.
 
 Les réponses brèves utilisent les hauteurs jouées ou leurs octaves. Elles se retirent à la reprise et évitent de renforcer les frottements de demi-ton avec les notes qui résonnent encore. Le moteur ne corrige jamais les notes du pianiste. Ces règles ne déduisent aucune émotion personnelle. Les fichiers sonores et les harmonisations explicitement programmées dans le Labo restent indépendants.
+
+## Acoustic Studio V2 (beta)
+
+See [architecture and hardware validation](docs/ACOUSTIC-V2.md). This branch is not a production deployment.

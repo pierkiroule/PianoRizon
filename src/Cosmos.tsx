@@ -10,7 +10,7 @@ function Orb({warm=false}){
   </g>
  </svg>
 }
-import {ALL} from './morph';
+import {ACOUSTIC_PRESETS as ALL} from './acousticRecipe';
 import {access,saveAccount,type Account} from './account';
 import './home.css';
 type Page='home'|'account'|'usb';
@@ -41,10 +41,10 @@ export function Cosmos({slot,connect,loading,explore,ready,name,scan,status,choo
  </header>
  {page==='home'?<>
  <div className="entry-brand"><Orb warm={!!world}/><h2 id="home-name" tabIndex={-1}>pian<em>O</em>rizon<sup>•°</sup></h2>
- <p>Réveillez l’horizon infini de votre piano numérique.</p>
+ <p>Révélez l’acoustique cachée de votre piano.</p>
  <p className="promise">Un smartphone. Un câble USB. <span>Un nouvel instrument sensible.</span></p>
  <details className="sensitive"><summary>Découvrir le piano sensible</summary>
- <p>Une intelligence musicale qui écoute votre jeu, s’accorde à vos nuances et sublime vos improvisations en révélant les ressources sonores insoupçonnées de votre piano.</p><strong>Sans cloud. Sans VST. Sans abonnement.</strong></details></div>
+ <p>Un seul piano, des résonances acoustiques et des microphones virtuels. Façonnez une écoute intime et profonde, en direct et dans le Studio.</p><strong>Moteur local. Sans abonnement.</strong></details></div>
  <div className="piano-start" ref={slot}>
  {!ready&&<><button className="resume-sound" disabled={loading} onClick={connect}>{loading?'Connexion…':'Connecter mon piano'}</button>
  <small role="status">{status||'Branche le câble USB et autorise le son et les notes.'}</small></>}

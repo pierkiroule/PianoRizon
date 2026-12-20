@@ -1,0 +1,103 @@
+{
+  "source": "https://github.com/freepats/upright-piano-KW",
+  "revision": "570f6c60ed2eff67accad3b85d5b452e57a3ad28",
+  "license": "CC0-1.0",
+  "samples": [
+    {
+      "note": 21,
+      "source": "A0vL.flac",
+      "seconds": 2.1,
+      "sha256": "5b9a552a23ac92f729498de79f07648a95bb16d25467ad85dcb29af81a4d32c8"
+    },
+    {
+      "note": 27,
+      "source": "D#1vL.flac",
+      "seconds": 2.1,
+      "sha256": "dd7f928469d5004fb3d95636baa4d1fe363313af6aef6bec76abd7bb7f5662d4"
+    },
+    {
+      "note": 33,
+      "source": "A1vL.flac",
+      "seconds": 2.1,
+      "sha256": "911c0c589bb7cea6763c1af5096a29234156cc9b102104b0cf0194654681c360"
+    },
+    {
+      "note": 39,
+      "source": "D#2vL.flac",
+      "seconds": 2.1,
+      "sha256": "28323cd46e9c36ea9bca7dc8ccb8df7d0f6de8e00a10ece507847d1022dbf537"
+    },
+    {
+      "note": 45,
+      "source": "A2vL.flac",
+      "seconds": 2.1,
+      "sha256": "50dbc84b3842f1fa329c7204c8a210619b0e8ca6de4f445033abee8333583a6b"
+    },
+    {
+      "note": 51,
+      "source": "D#3vL.flac",
+      "seconds": 2.1,
+      "sha256": "36f6b43d7c0c265d62da2bb094a0ef9e0331d5a8966bc7e4633e89e494134319"
+    },
+    {
+      "note": 57,
+      "source": "A3vL.flac",
+      "seconds": 2.1,
+      "sha256": "c5107c0cc2932be9faf07a05d05a0c0c8f88be52e8214fe11efe56a37f6628e8"
+    },
+    {
+      "note": 63,
+      "source": "D#4vL.flac",
+      "seconds": 2.1,
+      "sha256": "95c83a779d10f61329d8ce271b07e1c9ad4ee7ac4c975f5a4053a518343aafda"
+    },
+    {
+      "note": 69,
+      "source": "A4vL.flac",
+      "seconds": 1.9538,
+      "sha256": "1715c113480a6fefb59b57353da55c1ab1ac5d7c23b20501a96db256a5cbfd4b"
+    },
+    {
+      "note": 75,
+      "source": "D#5vL.flac",
+      "seconds": 2.1,
+      "sha256": "bc12bdaeb91c343ac61606e285a113df26e26fa787f713dec9f0d23232fea2a5"
+    },
+    {
+      "note": 81,
+      "source": "A5vL.flac",
+      "seconds": 1.4141,
+      "sha256": "53f82e46ed813cb2163cd882bb2aadfaeaf25b64b00d72028d079f4dac32b962"
+    },
+    {
+      "note": 87,
+      "source": "D#6vL.flac",
+      "seconds": 0.8786,
+      "sha256": "f856a6f75c71249a9ee954a3a2d7e8980c545ee7f68cb6eafd4797c0a2429db0"
+    },
+    {
+      "note": 93,
+      "source": "A6vL.flac",
+      "seconds": 0.6152,
+      "sha256": "3052977567d0716d35d201372d6d7052c77d1e30a2259d527d0a6a7dca7ef93a"
+    },
+    {
+      "note": 99,
+      "source": "D#7vL.flac",
+      "seconds": 0.6013,
+      "sha256": "a490fe417973ab72e5f2c031eed29f73d8ba1800c2b70551da91bda65ba7baec"
+    },
+    {
+      "note": 105,
+      "source": "A7vL.flac",
+      "seconds": 0.5448,
+      "sha256": "6a971719bd3615cec1cca981402a08161a3f417a172e68d313ba0d1f065e37e6"
+    },
+    {
+      "note": 108,
+      "source": "C8vL.flac",
+      "seconds": 0.2039,
+      "sha256": "74a88347f67cd9910938e14d525f0838b3672785b7ef98f69480128f0c63180f"
+    }
+  ]
+}

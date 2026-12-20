@@ -294,7 +294,7 @@ export async function pianoMix(piano:PCM,events:Event[],withAir:boolean){
   if(!bufferFor(id))await loadSound(new OfflineAudioContext(2,1,piano.rate),id);
  }
  const mix={...piano,pianoOnly:false,channels:[piano.channels[0].slice(),(piano.channels[1]??piano.channels[0]).slice()]};
- await mixAir(mix,events);
+ await mixAir(mix,events,(piano.replayOffsetMs??200)/1000);
  return mix;
 }
 
