@@ -53,6 +53,12 @@
  }
  Object.defineProperty(navigator,'requestMIDIAccess',{value:async()=>{refreshMidi();return access}})
  window.usbInputs=()=>JSON.parse(api.inputs()).map(([id,label])=>({deviceId:'native-'+id,label:'USB · '+label,kind:'audioinput'}))
+ const wait=(ms,signal)=>new Promise((resolve,reject)=>{
+  signal.throwIfAborted();
+  const abort=()=>{clearTimeout(timer);reject(new DOMException('Interrompu','AbortError'))};
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},ms);
+  signal.addEventListener('abort',abort,{once:true});
+ });
  window.readUsb=async(id,replay,signal,tail)=>{
   if(!api.permission()&&!await new Promise(resolve=>window.permissionDone=resolve))throw Error('Autorise la capture USB dans Android.')
   signal.throwIfAborted()
@@ -60,11 +66,11 @@
   if(rate<1)throw Error('Entrée stéréo USB indisponible. Vérifie le câble et ferme les autres applications audio.')
   try{
    const recordStart=performance.now()
-   await new Promise(r=>setTimeout(r,200))
+   await wait(200,signal)
    signal.throwIfAborted()
    const replayOffsetMs=performance.now()-recordStart
    await replay()
-   await new Promise(r=>setTimeout(r,tail))
+   await wait(tail,signal)
    signal.throwIfAborted()
    const frames=api.finish()
    if(frames<=0)throw Error('Capture USB interrompue.')

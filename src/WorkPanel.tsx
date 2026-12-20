@@ -4,7 +4,7 @@ import {renderAtmosphere} from './air';
 import {sequence} from './score';
 import {discoverInputs,wav24,download} from './edition';
 import React,{useState,useEffect,useRef} from 'react';
-import {choosePianoAudio} from './usbPiano';
+import {reliefInputs} from './usbPiano';
 import {cleanWork,midiFile,type Work,type Clip} from './score';
 type Props={goPlay:()=>void;work:Work;change:(w:Work)=>void;undo:()=>void;canUndo:boolean;ready:boolean;busy:boolean;recording:boolean;play:(clips:Clip[],device?:string,allowMono?:boolean,signature?:boolean)=>Promise<void>;stop:()=>void;selected:string;choose:(id:string)=>void;position:number;message:string;hasMaster:boolean;masterInfo:{title:string;rawPeak:number;peak?:number;rate:number;channels:number;seconds:number}|null;studio:React.ReactNode;restoring:boolean};
 const secs=(ms:number)=>(ms/1000).toFixed(1)+' s';
@@ -32,13 +32,13 @@ export function WorkPanel(p:Props){
    detecting.current=true;setReading(true);
    try{
     const a=await discoverInputs(ask);if(!active.current)return;
-    setPorts(a);
     let preferred='';
     try{preferred=localStorage.getItem('po-usb-input')??''}catch{}
-    const found=a.find(d=>d.deviceId===preferred&&d.label)||choosePianoAudio(a);
+    const {eligible,selected:found}=reliefInputs(a,device||preferred);
+    setPorts(eligible);
     selectDevice(found?.deviceId??'');
-    chooseManual(!found&&a.some(d=>d.label));
-    setNotice(found?'':a.some(d=>d.label)?'Choisis l’entrée du piano parmi les appareils disponibles.':ask?'Entrée USB introuvable. Vérifie le câble et l’autorisation audio.':'');
+    chooseManual(!found&&eligible.length>0);
+    setNotice(found?'':eligible.length?'Choisis l’entrée USB du piano.':ask?'Entrée USB introuvable. Vérifie le câble et l’autorisation audio.':'');
     return found?.deviceId;
    }catch(e){if(ask&&active.current)setNotice((e as Error).name==='NotAllowedError'?'Autorise l’accès audio dans le navigateur pour identifier le piano.':String(e));}
    finally{detecting.current=false;if(active.current)setReading(false);}
@@ -51,7 +51,10 @@ export function WorkPanel(p:Props){
    return()=>navigator.mediaDevices?.removeEventListener?.('devicechange',refresh);
  },[ready,busy]);
  async function capture(allowMono=true,signature=true){
-   const id=device||await getDevices(true);
+   if(lock||detecting.current)return;
+   // Revalidate the chosen input at capture time, including after a USB replug.
+   const fresh=await getDevices(true);
+   const id=fresh;
    if(!id||!active.current)return;
    retry(false);setNotice('');await p.play(capturedClips,id,allowMono,signature);
  }

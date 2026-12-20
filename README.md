@@ -61,9 +61,9 @@ La convolution procédurale ne prétend pas reproduire une salle réelle.
 
 ## Construction
 Node 24. `npm install`, `npm run dev`, `npm test`, `npm run build`.
-Le build prépare également la banque FreePats pour les démos, l'encodeur MP3
-et le service worker. La branche `v2-acoustic-studio` est une bêta indépendante
-de main et du déploiement public.
+Le build vérifie et réutilise la banque FreePats des démos (première génération : 7z et accès réseau), l'encodeur MP3
+et le service worker. La version web publiée est issue de `main` via GitHub Pages.
+Les mises à jour PWA attendent une action explicite hors prise ou transport.
 
 - [Architecture V2 et validation matérielle](docs/ACOUSTIC-V2.md)
 - [MIDI Yamaha CLP-825](https://jp.yamaha.com/files/download/other_assets/6/2308726/CLP-825_midi_reference_En_A0.pdf)

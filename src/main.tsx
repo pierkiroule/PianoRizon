@@ -284,7 +284,7 @@ function App(){
 
  }
  async function bind(m:PianoMidi,inId:string,outId:string){if(connecting.current||transport.current||m!==midi.current)return;connecting.current=true;setLoading(true);const g=generation.current;try{
-  await m.bind(inId,outId,3);if(g!==generation.current||m!==midi.current)return;
+  await m.bind(inId,outId,2);if(g!==generation.current||m!==midi.current)return;
 
   const n=new PianoEngine(m,(n,v)=>{
     dance.current?.response(n,v);
@@ -292,7 +292,7 @@ function App(){
     const log=captureGrains.current;
     if(log&&playArtRef.current?.morph.id.startsWith('cosmos')&&log.items.length<20000)log.items.push({time:(performance.now()-log.start)/1000+.2,n});
   });native.current=n;n.configure(state.current.profile,state.current.mix);setConnectedName(m.output?.name??'Yamaha');armTouch();setReady(true);setIntro(false);setView('play');setManualPorts(false);setMessage('');midiSeenRef.current=false;setMidiSeen(false);
- }catch(e){if(g===generation.current){resetNative();setMessage(String(e));setManualPorts(true);}}finally{connecting.current=false;if(g===generation.current)setLoading(false);}
+ }catch(e){if(g===generation.current){resetNative();await m.disconnect();setMessage(String(e));setManualPorts(true);}}finally{connecting.current=false;if(g===generation.current)setLoading(false);}
  }
  function refreshPorts(m:PianoMidi,p:UsbPorts){if(m!==midi.current)return;setPorts(p);if(native.current||connecting.current)return;
   const selected=choosePianoPorts(p);setInput(old=>p.inputs.some(x=>x.id===old)?old:selected?.input??'');setOutput(old=>p.outputs.some(x=>x.id===old)?old:selected?.output??'');
@@ -333,7 +333,7 @@ function App(){
  function navigate(next:View){if(busy||readingSound)return;if(demo&&next==="usb")stop();else if(demo&&next==="edition")pauseDemo();if(next==='edition'&&recording){if(held.current.size||sustainDown.current){setWorkMessage('Relâche les touches et la pédale pour quitter le jeu.');return;}finishTake();}setView(next);setImmersive(false);}
  function panicSound(){resonanceLayer.current?.reset();silence();native.current?.panic();held.current.clear();sustainDown.current=false;dance.current?.resetNotes();pulse.current=calm();}
  function applyEvent(e:Event){if(e.kind==='setting'){const i=Math.max(0,LEGACY_MORPHS.findIndex(m=>m.id===e.morph.id));const v={morph:e.morph,mix:e.mix,index:i};playArtRef.current=v;setPlayArt(v);native.current?.configure(e.morph,e.mix);if(!captureGuard.current)resonanceLayer.current?.configure(e.morph,e.mix);}else if(e.kind==='on')noteOn(e.n,e.v);else if(e.kind==='off')noteOff(e.n);else if(e.kind==='pedal')sustain(e.on);else if(e.kind==='boundary'){sustain(false);for(const n of held.current)noteOff(n);}}
- async function run(clips:Clip[],device?:string,allowMono=false,signature=false){if(!clips.length||transport.current||take.current||!native.current)return;const controller=new AbortController();transport.current=controller;setBusy(true);setPosition(0);pedalDown.current=false;pedalGesture.current=null;panicSound();setWorkMessage(device?'Capture USB en préparation…':'Lecture MIDI…');try{
+ async function run(clips:Clip[],device?:string,allowMono=false,signature=false){if(!clips.length||transport.current||take.current||!native.current)return;if(held.current.size||sustainDown.current||pedalDown.current){setWorkMessage('Relâche les touches et les pédales avant le rejeu.');return;}const controller=new AbortController();transport.current=controller;setBusy(true);setPosition(0);pedalDown.current=false;pedalGesture.current=null;panicSound();setWorkMessage(device?'Capture USB en préparation…':'Lecture MIDI…');try{
  let lastProgress=-150;const progress=(ms:number)=>{if(ms-lastProgress>=150){lastProgress=ms;setPosition(ms);}};const originalEvents=sequence(clips),events=compileAcousticScore(originalEvents);const engine=native.current!;await engine.prepare(events);for(const e of events)if(e.kind==='setting'&&!e.morph.acoustic)engine.setBalance(e.morph,savedTrim(e.morph,connectedName));if(!device&&usesAir(events))await prepareFiles(events,soundId);controller.signal.throwIfAborted();
 
  const replay=()=>playEvents(events,e=>{
@@ -484,6 +484,25 @@ function App(){
    return ()=>{clearTimeout(timer);window.removeEventListener('pagehide',save)};
  },[variant,custom,mix,period,air,airLevel,soundId]);
  function modify(){navigate('lab')}
+ const [updateWorker,setUpdateWorker]=useState<ServiceWorker|null>(null);
+ const updating=useRef(false);
+ useEffect(()=>{
+  if((window as any).PianoAndroid||!import.meta.env.PROD||!('serviceWorker' in navigator))return;
+  let active=true;let reg:ServiceWorkerRegistration|undefined;
+  const waiting=()=>{if(active&&navigator.serviceWorker.controller&&reg?.waiting)setUpdateWorker(reg.waiting)};
+  const found=()=>{const worker=reg?.installing;if(worker)worker.addEventListener('statechange',waiting);};
+  const changed=()=>{if(updating.current)location.reload();};
+  navigator.serviceWorker.addEventListener('controllerchange',changed);
+  const register=async()=>{try{reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});if(!active)return;waiting();reg.addEventListener('updatefound',found);void reg.update().catch(()=>{});}catch{}};
+  void register();
+  return()=>{active=false;reg?.removeEventListener('updatefound',found);navigator.serviceWorker.removeEventListener('controllerchange',changed);};
+ },[]);
+ async function refreshVersion(){
+  if(!updateWorker||updating.current||busy||recording||readingSound||transport.current||held.current.size||sustainDown.current||pedalDown.current)return;
+  updating.current=true;stop();await disconnecting.current;
+  updateWorker.postMessage('ACTIVATE_UPDATE');
+ }
+
  const tabs=['play','lab','edition'] as const;
  const nav=<nav className="dock" aria-label="Espaces" style={{'--page':Math.max(0,tabs.findIndex(v=>v===view))} as React.CSSProperties}>{tabs.map((v,i)=><button key={v} disabled={busy} aria-current={view===v?'page':undefined} onClick={()=>navigate(v)}>
  <svg viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="16" cy="12" r="9"/><path d={['M1 12H31','M16 3V21M7 12H25M11 5L21 19','M1 12H10L13 7L16 17L19 5L22 12H31'][i]}/></svg>{['Piano','Atelier','Studio'][i]}</button>)}</nav>;
@@ -494,6 +513,7 @@ function App(){
  <span><strong>Matériel requis</strong> · Piano avec MIDI USB et interface audio USB intégrée</span><span>Vérifier ›</span></button>}
  {!demo&&!immersive&&!navigator.requestMIDIAccess&&<p role="alert">Web MIDI indisponible ici. Ouvre cette page dans un navigateur compatible sur un appareil prenant en charge le MIDI USB.</p>}
  {view==='play'&&nav}
+ {updateWorker&&!recording&&!busy&&!immersive&&view==='play'&&<button className="requirements" onClick={()=>void refreshVersion()}>Nouvelle version disponible · Actualiser</button>}
  {demo&&<section className="demo-bar" aria-label="Explorer">
  <div><button disabled={waiting} aria-label={playing?'Pause':'Lecture'} onClick={()=>{if(playing)pauseDemo();else if(failure||!player.current)void listen(song==='local'?imported.current!:song);else{player.current.play();setPlaying(true)}}}>{waiting?'…':<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d={playing?'M3 2h3v12H3zM10 2h3v12h-3z':'M3 1l11 7-11 7z'}/></svg>}</button>
  <select aria-label="Morceau" value={song} disabled={waiting} onChange={e=>void listen(e.target.value==='local'?imported.current!:e.target.value)}>
@@ -548,17 +568,17 @@ function App(){
  {ready&&<><p role="status">Piano prêt à jouer en MIDI. Aucun réglage du Loopback.</p><small>{audioRoute}{padContext()?.baseLatency?` · tampon estimé : ${Math.round(padContext()!.baseLatency*1000)} ms`:''}</small></>}
  </section> <section className={'usb-session'+(ready?' is-ready':'')} aria-label="Connexion au piano Yamaha">
  {ready?<div className="usb-connected"><div className="usb-signal"><i/><span><strong>{connectedName}</strong><small>{midiSeen?'Prêt à jouer':'Connecté · joue une note'}</small></span></div><button className="quiet" disabled={busy} onClick={stop}>Déconnecter</button></div>:<><div className="usb-top"><div><small className="usb-kicker">USB · MIDI</small><h2>Connecter le piano</h2><p>Branche ton piano en USB, autorise le MIDI et joue. Aucun réglage du retour audio nécessaire.</p></div><button className="primary" disabled={loading||busy} onClick={()=>void scan()}>{loading?'Connexion…':'Connecter'}</button></div>
- {ready&&<details className="usb-help"><summary>Paramètres avancés · équilibre sonore</summary>
+ {manualPorts&&ports.inputs.length>0&&ports.outputs.length>0&&<div className="usb-ports"><label>Entrée MIDI<select value={input} disabled={loading} onChange={e=>{autoConnect.current=false;setInput(e.target.value);}}><option value="">Choisir</option>{ports.inputs.map(p=><option key={p.id} value={p.id}>{p.name||p.manufacturer||p.id}</option>)}</select></label><label>Sortie MIDI<select value={output} disabled={loading} onChange={e=>{autoConnect.current=false;setOutput(e.target.value);}}><option value="">Choisir</option>{ports.outputs.map(p=><option key={p.id} value={p.id}>{p.name||p.manufacturer||p.id}</option>)}</select></label><button disabled={loading||!input||!output} onClick={()=>{if(midi.current){autoConnect.current=true;void bind(midi.current,input,output);}}}>Connecter ces ports</button></div>}
+ {message&&<p role="status" className="usb-status">{message}</p>}
+ <details className="usb-help"><summary>Si le piano ne répond pas</summary><p>Utilise un câble USB de données et Chrome ou Edge compatible MIDI. Sur le CLP-825 : transmission canal 1, réception ALL, Control Change et Program Change actifs. Le routage MIDI gère automatiquement le Local Control sur les modèles compatibles. Ne modifie pas le Loopback pour jouer. Si le piano reste muet après un débranchement brutal, réactive Local Control : DEMO/SONG + PIANO/VOICE, puis B3.</p><a href="https://jp.yamaha.com/files/download/other_assets/6/2308726/CLP-825_midi_reference_En_A0.pdf" target="_blank" rel="noreferrer">Référence MIDI Yamaha</a></details></>}
+  {ready&&<details className="usb-help"><summary>Paramètres avancés · équilibre sonore</summary>
  <p>Le Studio contrôle automatiquement le niveau à chaque capture. Ces tests matériels sont facultatifs. Baisse le volume avant de les lancer.</p>
  {calibrating.current?<button onClick={()=>transport.current?.abort()}>Annuler la mesure</button>:<>
  <button className="primary" disabled={busy||recording} onClick={()=>{if(native.current)void connectionJingle(native.current,connectedName)}}>Calibrer la capture Studio</button>
  <button disabled={busy||recording} onClick={()=>void testStereo()}>Tester la stéréo · deux notes</button>
 </>}
  <small role="status">{balanceStatus}</small></details>}
- {manualPorts&&ports.inputs.length>0&&ports.outputs.length>0&&<div className="usb-ports"><label>Entrée MIDI<select value={input} disabled={loading} onChange={e=>{autoConnect.current=false;setInput(e.target.value);}}><option value="">Choisir</option>{ports.inputs.map(p=><option key={p.id} value={p.id}>{p.name||p.manufacturer||p.id}</option>)}</select></label><label>Sortie MIDI<select value={output} disabled={loading} onChange={e=>{autoConnect.current=false;setOutput(e.target.value);}}><option value="">Choisir</option>{ports.outputs.map(p=><option key={p.id} value={p.id}>{p.name||p.manufacturer||p.id}</option>)}</select></label><button disabled={loading||!input||!output} onClick={()=>{if(midi.current){autoConnect.current=true;void bind(midi.current,input,output);}}}>Connecter ces ports</button></div>}
- {message&&<p role="status" className="usb-status">{message}</p>}
- <details className="usb-help"><summary>Si le piano ne répond pas</summary><p>Utilise un câble USB de données et Chrome ou Edge compatible MIDI. Sur le CLP-825 : transmission canal 1, réception ALL, Control Change et Program Change actifs. Le routage MIDI gère automatiquement le Local Control sur les modèles compatibles. Ne modifie pas le Loopback pour jouer. Si le piano reste muet après un débranchement brutal, réactive Local Control : DEMO/SONG + PIANO/VOICE, puis B3.</p><a href="https://jp.yamaha.com/files/download/other_assets/6/2308726/CLP-825_midi_reference_En_A0.pdf" target="_blank" rel="noreferrer">Référence MIDI Yamaha</a></details></>}
- </section></>}
+</section></>}
  {view==='pedal'&&<div className="pedal-options"><p>Garde la pédale enfoncée pour passer du piano à l’Orizon et revenir. Relâche pour garder le son. Au prochain appui, le mouvement s’inverse. Le geste dose la sensibilité acoustique, sans modifier les notes jouées.</p><label className="native-slider">Durée du trajet · {period} s<input aria-label="Durée aller de la morphose" type="range" min="2" max="20" value={period} onChange={e=>changePedalSpeed(Number(e.target.value))}/></label></div>}
  {view==='library'&&<><div className="collection-intro"><span>LA COLLECTION</span><h3>Mes O•°</h3><p>Un seul piano. Huit perspectives acoustiques.</p></div><div className="morph-presets atelier-editions">{MORPHS.map((m,i)=>stageIds.includes(i)&&<button key={m.id} aria-pressed={!custom&&i===index} className={!custom&&i===index?"selected":""} disabled={busy} onClick={e=>{if(chooseBase(i)){navigate('play');}}} style={{"--swatch":ATELIER[i].color} as React.CSSProperties}><span className="living-orb" style={{"--orb":ATELIER[i].color} as React.CSSProperties}/><span className="edition-number">O•° {stageIds.indexOf(i)+1}</span><strong>{m.name}</strong><small>{m.description}</small></button>)}</div>
  {studies.length>0&&<div className="morph-presets atelier-editions">{studies.map((s,i)=><div key={s.id}><button disabled={busy} aria-pressed={savedPosition===i} onClick={()=>recallStudy(s)}><span className="living-orb" style={{'--orb':ATELIER[Math.max(0,MORPHS.findIndex(m=>m.id===s.morph.id))].color} as React.CSSProperties}/><span className="edition-number">O•° {stageIds.length+i+1} · Personnel</span><strong>{s.name}</strong></button><button disabled={busy} aria-label={'Supprimer '+s.name} onClick={()=>confirm('Supprimer '+s.name+' ?')&&setStudies(prev=>prev.filter(x=>x.id!==s.id))}>×</button></div>)}</div>}
@@ -598,9 +618,4 @@ function App(){
  </main>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
-
-if(!(window as any).PianoAndroid&&import.meta.env.PROD&&'serviceWorker' in navigator){
- window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{}));
-}
-
 

@@ -20,6 +20,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - uses: actions/cache@v4
+        with:
+          path: public/explorer
+          key: pianorizon-demo-bank-v1-b6495761
+      - name: Ensure demo bank extractor
+        run: command -v 7z >/dev/null || (sudo apt-get update && sudo apt-get install -y p7zip-full)
       - run: npm install && npm run build
       - run: sed -i 's|<head>|<head><script src="./mobile.js"></script>|' dist/index.html
       - run: gradle -p android assembleDebug --no-daemon

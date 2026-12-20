@@ -1,4 +1,5 @@
 import {openPianoInput} from './usbCapture.ts';
+import {reliefInputs} from './usbPiano.ts';
 import {inspectAudio,verifyStereo} from './quality.ts';
 import {delay} from './transport';
 export type PCM={replayOffsetMs?:number;registers?:string[];analysis?:{lufs:number;tp:number;monoLoss:number};particles?:{time:number;n:number}[];pianoOnly?:boolean;input?:ReturnType<typeof verifyStereo>;rate:number;channels:Float32Array[];frames:number;peak:number};
@@ -12,7 +13,7 @@ export function wav24(pcm:PCM):Blob{
 export async function listInputs(){if((window as any).usbInputs)return (window as any).usbInputs() as MediaDeviceInfo[];if(!navigator.mediaDevices?.enumerateDevices)throw Error('USB Audio indisponible.');return (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications');}
 export async function discoverInputs(askPermission=false){
  let devices=await listInputs();
- if(askPermission&&!devices.some(d=>d.label)){
+ if(askPermission&&!(window as any).usbInputs&&!reliefInputs(devices).eligible.length&&(!devices.length||devices.some(d=>!d.label))){
   // Explicit user action only; the browser may require audio-input permission
   // before revealing labels. Never connect this permission probe or store audio.
   const permission=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
