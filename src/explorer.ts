@@ -27,7 +27,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
  const positions=new Map<StereoPannerNode,number>();
- let spread=.12;
+ let spread=.12,organic=0;
  const reflection=c.createGain(),reflectionFilter=c.createBiquadFilter();
  reflectionFilter.type='lowpass';reflectionFilter.frequency.value=4600;
  reflection.gain.value=0;
@@ -37,7 +37,11 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),body=c.createBiquadFilter(),wet=c.createGain();
  tone.type='lowpass';tone.Q.value=.15;body.type='lowshelf';body.frequency.value=320;
  tone.frequency.value=9500;wet.gain.value=.12;
- tone.connect(body).connect(sourceGain).connect(level).connect(pan).connect(out);pan.connect(wet);const space=new AcousticSpace(c,wet,out);pan.connect(reflection).connect(reflectionFilter);
+ const bass=c.createBiquadFilter(),clarity=c.createBiquadFilter(),softness=c.createBiquadFilter();
+ bass.type='lowshelf';bass.frequency.value=95;
+ clarity.type='peaking';clarity.frequency.value=310;clarity.Q.value=.85;
+ softness.type='peaking';softness.frequency.value=2900;softness.Q.value=.8;
+ tone.connect(body).connect(bass).connect(clarity).connect(softness).connect(sourceGain).connect(level).connect(pan).connect(out);pan.connect(wet);const space=new AcousticSpace(c,wet,out);pan.connect(reflection).connect(reflectionFilter);
  let volume=100,expression=127,pedal=false;
  function send([s,n,v]:number[]){
   if((s&15)!==1)return true; // CFX is the only voice in the new explorer.
@@ -60,9 +64,10 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   const z=zones.find(z=>z.lo<=n&&z.hi>=n);if(!z)return true;
   const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();
   src.buffer=z.buffer;src.playbackRate.value=2**((n-z.root)/12);
+  src.detune.value=organic*(n<45?.35:1.2)*Math.sin(n*2.399963);
   // Play the natural sample decay: avoid discontinuities at sample loop boundaries.
   src.loop=false;
-  const position=c.createStereoPanner();const keyPosition=Math.max(-1,Math.min(1,(n-64)/43));
+  const position=c.createStereoPanner();const keyPosition=Math.max(-1,Math.min(1,(n-64)/43))*(n<45?.42:1);
   position.pan.value=keyPosition*spread;positions.set(position,keyPosition);
   filter.frequency.value=10000*(.18+.82*v/127);src.connect(filter).connect(g).connect(position).connect(tone);
   g.gain.setValueAtTime(0,t).linearRampToValueAtTime(1.15*(v/127)**1.35,t+.004);
@@ -73,11 +78,15 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
    try{src.stop(now+(fast?.09:.48));}catch{}
   }};
   src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();position.disconnect();positions.delete(position);};
-  voices.add(a);src.start(t);src.stop(t+45);return true;
+  voices.add(a);src.start(t+organic*.002*(.5+.5*Math.sin(n*1.618)));src.stop(t+45);return true;
  }
  function configure(m:Morph,mix:number){
   const x=Math.max(0,Math.min(1,mix)),t=c.currentTime;
   const felt=Math.max(0,(64-m.brightness)/64),distance=m.micDistance??.3;
+  organic=x;
+  bass.gain.setTargetAtTime(3.2*x,t,.08);
+  clarity.gain.setTargetAtTime(-1.8*x,t,.08);
+  softness.gain.setTargetAtTime(-2.6*x,t,.08);
   tone.frequency.setTargetAtTime(11000*Math.pow(0.20,x*felt)*Math.pow(.82,x*distance),t,.045);
   sourceGain.gain.setTargetAtTime(2.2*(1+.45*x*felt),t,.08);
   body.gain.setTargetAtTime(x*((m.presence??.5)-.25)*6,t,.045);
