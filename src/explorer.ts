@@ -30,9 +30,10 @@ function instrument(c:AudioContext,zones:Zone[]){
  limit.threshold.value=-12;limit.ratio.value=8;limit.attack.value=.003;
  out.connect(limit).connect(c.destination);
  const voices=new Set<Voice>();
- const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),wet=c.createGain();
+ const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),body=c.createBiquadFilter(),wet=c.createGain();
+ tone.type='lowpass';tone.Q.value=.15;body.type='lowshelf';body.frequency.value=320;
  tone.frequency.value=9500;wet.gain.value=.12;
- tone.connect(level).connect(pan).connect(out);pan.connect(wet).connect(room);
+ tone.connect(body).connect(level).connect(pan).connect(out);pan.connect(wet).connect(room);
  let volume=100,expression=127,pedal=false;
  function send([s,n,v]:number[]){
   if((s&15)!==1)return true; // CFX is the only voice in the new explorer.
@@ -42,8 +43,8 @@ function instrument(c:AudioContext,zones:Zone[]){
    if(n===7)volume=v;if(n===11)expression=v;
    if(n===7||n===11)set(level.gain,volume*expression/14500);
    if(n===10)set(pan.pan,(v-64)/64);
-   if(n===74)set(tone.frequency,450*2**(v/17));
-   if(n===91)set(wet.gain,v/145);
+   // Demo tone is mapped directly from the acoustic recipe below.
+   // Demo room send is mapped directly from the acoustic recipe below.
    if(n===64)pedal=v>=64;
    if(n===120||n===123||n===64&&!pedal)for(const a of voices)if(n!==64||!a.held)a.release(n===120);
   }
@@ -66,7 +67,14 @@ function instrument(c:AudioContext,zones:Zone[]){
   src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();};
   voices.add(a);src.start(t);src.stop(t+45);return true;
  }
- return {send,dispose(){for(const a of voices)a.release(true);limit.disconnect();room.disconnect()}};
+ function configure(m:Morph,mix:number){
+  const x=Math.max(0,Math.min(1,mix)),t=c.currentTime;
+  const felt=Math.max(0,(64-m.brightness)/64),distance=m.micDistance??.3;
+  tone.frequency.setTargetAtTime(11000*Math.pow(0.09,x*felt)*Math.pow(.72,x*distance),t,.045);
+  body.gain.setTargetAtTime(x*((m.presence??.5)-.25)*5,t,.045);
+  wet.gain.setTargetAtTime(.035+x*(m.reverb/127)*.75,t,.06);
+ }
+ return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();room.disconnect()}};
 }
 
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
@@ -77,7 +85,7 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
  let profile:Morph,mix=0;
  const pedals=new Set<number>(),keys=new Map<number,number>();
- function configure(m:Morph,x:number){profile=m;mix=x;engine.configure({...m,arp:'off'},x);layer.configure(m,x);if(timer)configureAir(m)}
+ function configure(m:Morph,x:number){profile=m;mix=x;engine.configure({...m,arp:'off'},x);synth.configure(m,x);layer.configure(m,x);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x})}
  function clear(){layer.reset();engine.panic();keys.clear();pedals.clear();silence()}
  function pause(){
   if(timer)position=performance.now()-start;
