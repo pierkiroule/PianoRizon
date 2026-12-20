@@ -22,7 +22,7 @@ async function piano(c:AudioContext){
 type Voice={key:number,held:boolean,release:(fast:boolean)=>void};
 function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  const out=c.createGain(),limit=c.createDynamicsCompressor();
- out.gain.value=.36;
+ out.gain.value=.30;
  limit.threshold.value=-12;limit.ratio.value=8;limit.attack.value=.003;
  out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
@@ -54,20 +54,22 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   if(op!==8&&op!==9)return true;
   for(const a of voices)if(a.key===n){a.held=false;if(!pedal||op===9&&v)a.release(false);}
   if(op===8||!v)return true;
-  if(voices.size>=32)voices.values().next().value!.release(true);
+  const budget=(navigator.hardwareConcurrency||4)<=4?16:24;
+  if(voices.size>=budget)([...voices].find(a=>!a.held)??voices.values().next().value!) .release(true);
   const z=zones.find(z=>z.lo<=n&&z.hi>=n);if(!z)return true;
   const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();
   src.buffer=z.buffer;src.playbackRate.value=2**((n-z.root)/12);
-  if(z.end){src.loop=true;src.loopStart=z.start;src.loopEnd=z.end;}
+  // Play the natural sample decay: avoid discontinuities at sample loop boundaries.
+  src.loop=false;
   const position=c.createStereoPanner();const keyPosition=Math.max(-1,Math.min(1,(n-64)/43));
   position.pan.value=keyPosition*spread;positions.set(position,keyPosition);
   filter.frequency.value=10000*(.18+.82*v/127);src.connect(filter).connect(g).connect(position).connect(tone);
-  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(1.6*(v/127)**1.35,t+.004);
+  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(1.15*(v/127)**1.35,t+.004);
   g.gain.setTargetAtTime(0,t+.004,7);
   const a:Voice={key:n,held:true,release(fast){
    if(!voices.delete(a))return;const now=c.currentTime;
-   g.gain.cancelScheduledValues(now);g.gain.setTargetAtTime(0,now,fast?.009:.105);
-   try{src.stop(now+(fast?.05:1.4));}catch{}
+   g.gain.cancelAndHoldAtTime(now);g.gain.setTargetAtTime(0,now,fast?.012:.065);
+   try{src.stop(now+(fast?.09:.48));}catch{}
   }};
   src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();position.disconnect();positions.delete(position);};
   voices.add(a);src.start(t);src.stop(t+45);return true;
@@ -89,12 +91,13 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const master=c.createGain(),limiter=c.createDynamicsCompressor();
- master.gain.value=.65;limiter.threshold.value=-8;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.003;limiter.release.value=.15;
+ master.gain.value=.55;limiter.threshold.value=-8;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.003;limiter.release.value=.15;
  master.connect(limiter).connect(c.destination);
  const synth=instrument(c,await cache,master);
  const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
  let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
+ let lastTick=0,lateTicks=0;
  let profile:Morph,mix=0;
  const pedals=new Set<number>(),keys=new Map<number,number>();
  function configure(m:Morph,x:number){profile=m;mix=x;engine.configure({...m,arp:'off'},x);synth.configure(m,x);layer.configure(m,x);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x})}
@@ -104,7 +107,8 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   clearInterval(timer);timer=0;clear();
  }
  function tick(){
-  const elapsed=performance.now()-start;
+  const now=performance.now();if(lastTick&&now-lastTick>45)lateTicks++;lastTick=now;
+  const elapsed=now-start;
   while(cursor<hits.length&&hits[cursor].time<=elapsed){
    const {ch,n,v}=hits[cursor++];
    if(n===-1){if(v>=64)pedals.add(ch);else pedals.delete(ch);engine.sustain(!!pedals.size);layer.sustain(!!pedals.size);airPedal(!!pedals.size)}
@@ -116,11 +120,11 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  function play(){
   if(timer||!hits.length)return;
   void c.resume();start=performance.now()-position;
-  timer=window.setInterval(tick,10);configure(profile,mix);
+  lastTick=0;lateTicks=0;timer=window.setInterval(tick,12);configure(profile,mix);
   for(let i=0;i<cursor;i++)if(hits[i].n===-1){const {ch,v}=hits[i];if(v>=64)pedals.add(ch);else pedals.delete(ch)}
   engine.sustain(!!pedals.size);layer.sustain(!!pedals.size);airPedal(!!pedals.size);tick();
  }
- return {configure,pause,play,async load(source:string|File){
+ return {configure,pause,play,diagnostics:()=>({lateTicks,limiterReduction:limiter.reduction}),async load(source:string|File){
   const id=++version;pause();
   if(typeof source!=='string'&&source.size>4194304)throw Error('Fichier trop lourd. Maximum 4 Mo.');
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
