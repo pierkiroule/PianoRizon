@@ -41,7 +41,7 @@ class Landscape implements Atmosphere{
  }
  reset(t:number){this.stopLoop(t);}
 }
-let live:Atmosphere|undefined,liveLegacy=false,ctx:AudioContext|undefined,aux:WaveShaperNode|undefined;
+let live:Atmosphere|undefined,liveLegacy=false,liveDestination:AudioNode|undefined,ctx:AudioContext|undefined,aux:WaveShaperNode|undefined;
 // All phone-generated enrichments share a peak ceiling. This cannot meter or
 // limit the direct piano inside the Yamaha; the USB recording is independently guarded.
 export function auxOutput(){
@@ -49,7 +49,11 @@ export function auxOutput(){
  if(!aux){aux=ctx.createWaveShaper();aux.curve=Float32Array.from({length:4097},(_,i)=>airCeiling((i-2048)/2048));aux.connect(ctx.destination);}
  return aux;
 }
-export function silence(){if(live){live.stopLoop(live.ctx.currentTime);live.out.disconnect();}live=undefined;liveLegacy=false;}
+export function silence(){if(live){
+ const previous=live,t=previous.ctx.currentTime;previous.stopLoop(t);
+ previous.out.gain.setTargetAtTime(0,t,.02);
+ setTimeout(()=>previous.out.disconnect(),140);
+ }live=undefined;liveLegacy=false;liveDestination=undefined;}
 let capturing=false;
 export async function isolatedCapture<T>(run:()=>Promise<T>){
  if(capturing)throw Error('Capture déjà en cours.');
@@ -82,12 +86,13 @@ export async function prepareFiles(events:Event[],keep:string){
  for(const id of ids)await loadSound(ctx!,id);
 }
 export function endLoop(){if(live){live.stopLoop(live.ctx.currentTime);live.reset(live.ctx.currentTime)}}
-export function configureAir(m:Morph){
+export function configureAir(m:Morph,destination?:AudioNode){
  if(capturing||!ctx)return;
  if(!m.air){silence();return;}
  const legacy=legacyAir(m);if(legacy&&!archiveModule)throw Error('Ambiance historique non préparée.');
- if(live&&liveLegacy!==legacy)silence();
- liveLegacy=legacy;live??=legacy?new (archiveModule!.LegacyAtmosphere)(ctx,auxOutput()??ctx.destination):new Landscape(ctx,auxOutput()??ctx.destination);live.set(m,ctx.currentTime);
+ if(live&&(liveLegacy!==legacy||liveDestination!==destination))silence();
+ liveLegacy=legacy;liveDestination=destination;const out=destination??auxOutput()??ctx.destination;
+ live??=legacy?new (archiveModule!.LegacyAtmosphere)(ctx,out):new Landscape(ctx,out);live.set(m,ctx.currentTime);
 }
 export function airRelease(n:number){if(live)live.release(n,live.ctx.currentTime)}
 export function airPedal(on:boolean){if(live)live.pedal(on,live.ctx.currentTime)}

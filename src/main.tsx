@@ -545,7 +545,7 @@ function App(){
  <p className="sound-story">{visibleProfile.description}</p>
  {demo?<div className="demo-controls">
  <input aria-label="Sensibilité" type="range" min="0" max="1" step=".01" value={original?0:mix} onChange={e=>{dry(false);manual(Number(e.target.value))}}/>
- <div><button aria-pressed={original} onClick={()=>dry(!original)}>{original?'Retour au O•°':'Piano seul'}</button><button onClick={()=>{stop();setIntro(true)}}>Quitter la démo</button></div>
+ <div><button aria-pressed={original||mix===0} onClick={()=>dry(true)}>Piano seul</button><button aria-pressed={!original&&mix>0} onClick={()=>{if(!mix)manual(1);dry(false)}}>Avec O•°</button><button onClick={()=>{stop();setIntro(true)}}>Quitter</button></div>
  </div>:<div className="sun-tools">
  <button disabled={busy} onClick={modify}>Façonner mon O•°</button>
  <Recorder active={recording} disabled={busy} start={started} notes={bars} press={()=>ready?record():navigate('usb')}/>

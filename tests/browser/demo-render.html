@@ -1,0 +1,66 @@
+<!doctype html><base href="/"><meta charset="utf-8"><title>Internal demo audio regression</title><script type="module">
+import {instrument,piano,demoOutput} from '../../src/explorer.ts';
+import {ACOUSTIC_PRESETS} from '../../src/acousticRecipe.ts';
+import {readMidi} from '../../src/demoMidi.ts';
+import {AcousticLayer,preloadResonances} from '../../src/acousticLayer.ts';
+import {preloadMechanics} from '../../src/mechanics.ts';
+const rate=44100;
+const decoder=new OfflineAudioContext(2,1,rate),zones=await piano(decoder),res=await preloadResonances(decoder),mech=await preloadMechanics(decoder);
+const songs=await Promise.all(['satie','beethoven'].map(async song=>readMidi(new Uint8Array(await (await fetch('/explorer/'+song+'.mid')).arrayBuffer()))));
+function stat(buf){
+ const l=buf.getChannelData(0),r=buf.getChannelData(1);
+ let peak=0,p=0,mono=0,side=0,body=0,pres=0,air=0,low=0,lp=0,lp2=0,lp3=0,tail=0,hot=0;
+ const db=x=>10*Math.log10(Math.max(1e-14,x));
+ const k1=1-Math.exp(-2*Math.PI*180/rate),k2=1-Math.exp(-2*Math.PI*1000/rate),k3=1-Math.exp(-2*Math.PI*3700/rate);
+ for(let i=rate/4;i<l.length;i++){
+  const m=(l[i]+r[i])*.5,s=(l[i]-r[i])*.5;
+  peak=Math.max(peak,Math.abs(l[i]),Math.abs(r[i]));p+=(l[i]*l[i]+r[i]*r[i])*.5;mono+=m*m;side+=s*s;lp+=k1*(m-lp);lp2+=k2*(m-lp2);lp3+=k3*(m-lp3);low+=lp*lp;body+=(lp2-lp)**2;pres+=(lp3-lp2)**2;air+=(m-lp3)**2;
+  if(i>=l.length-1.6*rate)tail+=m*m;
+  if(Math.abs(l[i])>.8||Math.abs(r[i])>.8)hot++;
+ }
+ const n=l.length-rate/4;
+ return {peak:20*Math.log10(peak),rms:db(p/n),mono:db(mono/n),side:db(side/mono),body:db(body/mono),presence:db(pres/mono),air:db(air/mono),tail:db(tail/(1.6*rate)),hot:100*hot/n};
+}
+async function render(m,mix,hits,seconds=16){
+ const c=new OfflineAudioContext(2,rate*(seconds+3),rate),o=demoOutput(c,c.destination),s=instrument(c,zones,o.master),layer=new AcousticLayer(c,res,o.master,mech);
+ s.configure(m,mix,0);s.send([177,7,100],0);s.send([177,11,115],0);
+ layer.configure({...m,reverb:0,micDistance:0},mix*.75,0);
+ const pedal=new Set(),keys=new Map();
+ for(const h of hits){const t=h.time/1000+.25;if(t>seconds)break;
+  const {n,v,ch}=h;
+  if(n===-1){v>=64?pedal.add(ch):pedal.delete(ch);s.send([177,64,pedal.size?127:0],t);layer.sustain(!!pedal.size,t);}
+  else if(v){keys.set(n,ch);s.send([145,n,v],t);layer.note(n,v,t);}
+  else if(keys.get(n)===ch){keys.delete(n);s.send([129,n,0],t);layer.off(n,t);}
+ }
+ s.send([177,120,0],seconds+.05);layer.reset(seconds+.05);
+ const b=await c.startRendering();return {b,stats:stat(b)};
+}
+// Compare after fold-down and an approximate small-speaker bandpass. The
+// residual is level-matched and does not count a simple loudness change.
+function mobile(b){const l=b.getChannelData(0),r=b.getChannelData(1),y=new Float32Array(l.length);
+ const kh=1-Math.exp(-2*Math.PI*240/rate),kl=1-Math.exp(-2*Math.PI*5500/rate);let h=0,p=0,e=0;
+ for(let i=0;i<y.length;i++){const m=(l[i]+r[i])*.5;h+=kh*(m-h);p+=kl*(m-h-p);y[i]=p;e+=p*p;}return {y,e};}
+function compare(a,b){const gain=Math.sqrt(a.e/b.e);let residual=0;for(let i=0;i<a.y.length;i++)residual+=(a.y[i]-b.y[i]*gain)**2;return 10*Math.log10(residual/a.e);}
+window.run=async()=>{const out=[];for(let i=0;i<songs.length;i++){let dry;
+ for(const m of [{...ACOUSTIC_PRESETS[0],name:'Piano seul'},...ACOUSTIC_PRESETS]){const {b,stats}=await render(m,m.name==='Piano seul'?0:1,songs[i]);const band=mobile(b);if(!dry)dry=band;
+ out.push({song:i,name:m.name,id:m.id,...stats,mobileResidual:compare(dry,band),mobileDb:10*Math.log10(band.e/band.y.length)});}
+}return out;};
+// Run in a local Vite browser after scripts/explorer.py has bundled the pinned
+// samples: await window.verify(). No audio is sent to the speakers.
+window.verify=async()=>{
+ const results=await window.run();
+ for(let song=0;song<songs.length;song++){const entries=results.filter(v=>v.song===song),dry=entries[0];
+  for(const v of entries.slice(1)){
+   if(!(v.peak<-.4&&Math.abs(v.mobileDb-dry.mobileDb)<1.5&&v.mobileResidual>-16&&v.side>dry.side+8))
+    throw new Error('Audio regression: '+JSON.stringify(v));
+  }
+ }
+ // Loud, densely voiced chords under sustain, with a large room.
+ const dense=[{time:0,n:-1,v:127,ch:0}];
+ for(let t=0;t<4000;t+=250)for(let n=36;n<=84;n+=4)dense.push({time:t,n,v:127,ch:0},{time:t+190,n,v:0,ch:0});
+ dense.sort((a,b)=>a.time-b.time);const {stats}=await render(ACOUSTIC_PRESETS[6],1,dense,5);
+ if(!Number.isFinite(stats.peak)||stats.peak>=-.2)throw new Error('Peak guard regression: '+JSON.stringify(stats));
+ return {results,stress:stats};
+};
+window.ready=true;
+</script>
