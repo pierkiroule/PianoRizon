@@ -114,7 +114,8 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
  let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
- let lastTick=0,lateTicks=0;
+ let lastTick=0,lateTicks=0,lastCalibration=0,averagePower=0,calibrationGain=2.2;
+ function calibrate(now:number){if(now-lastCalibration<250)return;lastCalibration=now;const {rmsDb,peakDb}=levels();if(rmsDb< -45)return;const power=10**(rmsDb/10);averagePower=averagePower?averagePower*.85+power*.15:power;const db=10*Math.log10(averagePower);const delta=Math.max(-.5,Math.min(.5,-17-db));if(peakDb>-.8&&delta>0)return;calibrationGain=Math.max(.5,Math.min(12,calibrationGain*10**(delta/20)));headroom.gain.setTargetAtTime(calibrationGain,c.currentTime,.5);}
  let profile:Morph,mix=0;
  const pedals=new Set<number>(),keys=new Map<number,number>();
  function configure(m:Morph,x:number){profile=m;mix=x;engine.configure({...m,arp:'off'},x);synth.configure(m,x);layer.configure(m,x*.55);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x})}
@@ -125,6 +126,7 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  }
  function tick(){
   const now=performance.now();if(lastTick&&now-lastTick>45)lateTicks++;lastTick=now;
+  calibrate(now);
   const elapsed=now-start;
   while(cursor<hits.length&&hits[cursor].time<=elapsed){
    const {ch,n,v}=hits[cursor++];
@@ -141,7 +143,7 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   for(let i=0;i<cursor;i++)if(hits[i].n===-1){const {ch,v}=hits[i];if(v>=64)pedals.add(ch);else pedals.delete(ch)}
   engine.sustain(!!pedals.size);layer.sustain(!!pedals.size);airPedal(!!pedals.size);tick();
  }
- return {configure,pause,play,diagnostics:()=>({lateTicks,limiterReduction:limiter.reduction,...levels()}),async load(source:string|File){
+ return {configure,pause,play,diagnostics:()=>({lateTicks,limiterReduction:limiter.reduction,...levels(),makeupDb:20*Math.log10(calibrationGain)}),async load(source:string|File){
   const id=++version;pause();
   if(typeof source!=='string'&&source.size>4194304)throw Error('Fichier trop lourd. Maximum 4 Mo.');
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
