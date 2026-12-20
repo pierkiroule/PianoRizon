@@ -33,10 +33,11 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  reflection.gain.value=0;
  const taps=[[.019,-.85,.55],[.031,.85,.48],[.047,-.45,.27],[.063,.45,.22]];
  for(const [seconds,side,amount] of taps){const d=c.createDelay(.1),p=c.createStereoPanner(),g=c.createGain();d.delayTime.value=seconds;p.pan.value=side;g.gain.value=amount;reflectionFilter.connect(d).connect(p).connect(g).connect(out);}
+ const sourceGain=c.createGain();sourceGain.gain.value=2.2;
  const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),body=c.createBiquadFilter(),wet=c.createGain();
  tone.type='lowpass';tone.Q.value=.15;body.type='lowshelf';body.frequency.value=320;
  tone.frequency.value=9500;wet.gain.value=.12;
- tone.connect(body).connect(level).connect(pan).connect(out);pan.connect(wet);const space=new AcousticSpace(c,wet,out);pan.connect(reflection).connect(reflectionFilter);
+ tone.connect(body).connect(sourceGain).connect(level).connect(pan).connect(out);pan.connect(wet);const space=new AcousticSpace(c,wet,out);pan.connect(reflection).connect(reflectionFilter);
  let volume=100,expression=127,pedal=false;
  function send([s,n,v]:number[]){
   if((s&15)!==1)return true; // CFX is the only voice in the new explorer.
@@ -44,7 +45,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   const set=(p:AudioParam,x:number)=>p.setTargetAtTime(x,t,.014);
   if(op===11){
    if(n===7)volume=v;if(n===11)expression=v;
-   if(n===7||n===11)set(level.gain,volume*expression/14500);
+   if(n===7||n===11)set(level.gain,Math.max(.65,volume*expression/12700));
    if(n===10)set(pan.pan,(v-64)/64);
    // Demo tone is mapped directly from the acoustic recipe below.
    // Demo room send is mapped directly from the acoustic recipe below.
@@ -77,7 +78,8 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  function configure(m:Morph,mix:number){
   const x=Math.max(0,Math.min(1,mix)),t=c.currentTime;
   const felt=Math.max(0,(64-m.brightness)/64),distance=m.micDistance??.3;
-  tone.frequency.setTargetAtTime(11000*Math.pow(0.09,x*felt)*Math.pow(.72,x*distance),t,.045);
+  tone.frequency.setTargetAtTime(11000*Math.pow(0.20,x*felt)*Math.pow(.82,x*distance),t,.045);
+  sourceGain.gain.setTargetAtTime(2.2*(1+.45*x*felt),t,.08);
   body.gain.setTargetAtTime(x*((m.presence??.5)-.25)*6,t,.045);
   spread=.12+x*(.58+.30*Math.abs(m.pan??.65));
   for(const [p,key] of positions)p.pan.setTargetAtTime(key*spread,t,.06);
@@ -85,7 +87,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   wet.gain.setTargetAtTime(1,t,.08);
   space.configure(m,x*(.28+.56*m.reverb/127),t);
  }
- return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();space.dispose();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
+ return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();space.dispose();sourceGain.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
 }
 
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
