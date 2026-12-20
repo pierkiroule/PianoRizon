@@ -22,8 +22,8 @@ async function piano(c:AudioContext){
 type Voice={key:number,held:boolean,release:(fast:boolean)=>void};
 function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  const out=c.createGain(),limit=c.createDynamicsCompressor();
- out.gain.value=.38;
- limit.threshold.value=-12;limit.ratio.value=8;limit.attack.value=.003;
+ out.gain.value=.78;
+ limit.threshold.value=-5;limit.ratio.value=3;limit.attack.value=.003;
  out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
  const positions=new Map<StereoPannerNode,number>();
@@ -91,8 +91,9 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const master=c.createGain(),limiter=c.createDynamicsCompressor();
- master.gain.value=.78;limiter.threshold.value=-5;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.002;limiter.release.value=.15;
- master.connect(limiter).connect(c.destination);
+ master.gain.value=1.35;limiter.threshold.value=-3;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.002;limiter.release.value=.15;
+ const ceiling=c.createWaveShaper();ceiling.curve=Float32Array.from({length:4097},(_,i)=>{const x=(i-2048)/2048,a=Math.abs(x);return Math.sign(x)*(a<=.85?a:.85+.13*Math.tanh((a-.85)/.13));});
+ master.connect(limiter).connect(ceiling).connect(c.destination);
  const synth=instrument(c,await cache,master);
  const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
@@ -130,6 +131,6 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
   const data=typeof source==='string'?await (await asset(source+'.mid')).arrayBuffer():await source.arrayBuffer();
   if(id!==version)return;
   hits=readMidi(new Uint8Array(data));position=cursor=0;play();
- },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect()}};
+ },dispose(){version++;pause();layer.dispose();synth.dispose();master.disconnect();limiter.disconnect();ceiling.disconnect()}};
 }
 
