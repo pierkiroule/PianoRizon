@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Listening} from '../src/listening.ts';
 import {NativeMorph} from '../src/nativeMorph.ts';
 import {INSTRUMENTS} from '../src/morph.ts';
-import {Pattern} from '../src/air.ts';
+import {Pattern} from '../src/legacyAtmosphere.ts';
 
 test('chords count as one attack, pulse adapts then releases under rubato',()=>{
  const e=new Listening();

@@ -16,7 +16,10 @@ sans ajouter de notes : matière, geste, présence, espace et milieu.
 
 Les outils créatifs (arpégiateur, chorus, delay, looper, séquenceur et chopper)
 ne sont plus disponibles dans le nouvel Atelier. Les anciens formats de prises
-et leurs moteurs de relecture restent disponibles pour compatibilité.
+et leurs moteurs de relecture restent disponibles pour compatibilité. Les moteurs
+historiques et leurs banques sont chargés à la demande lors de la relecture ;
+les écrans du looper, du séquenceur, du morphing instrumental et le faux compte
+ont été retirés. Les paysages intégrés et importés partagent un seul espace.
 
 ## Architecture sonore
 - Yamaha CFX natif : une seule attaque MIDI par touche, sur le canal 2.
@@ -39,8 +42,8 @@ et leurs moteurs de relecture restent disponibles pour compatibilité.
   sont reconstruites hors ligne à partir des événements MIDI après fermeture
   de l'entrée. Les captures graves/médiums/aigus sont alignées et utilisées
   pour enrichir uniquement le signal latéral. La mécanique et les résonances
-  sont exportables séparément. Équilibre RMS et garde de phase limitent
-  les couches, puis la finition HD mesure le niveau final.
+  sont exportables séparément. Équilibre RMS commun et garde de phase limitent
+  les couches (salle, résonances, mécanique) avant la finition HD automatique.
 
 ## Matériel
 Profil de référence : **Yamaha Clavinova CLP-825**, MIDI USB bidirectionnel et

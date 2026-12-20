@@ -85,6 +85,26 @@ export function mixResonance(piano:PCM,resonance:PCM,reference:PCM=piano,cap=.15
  for(let k=0;k<2;k++)for(let i=0;i<piano.frames;i++)mix.channels[k][i]+=layer.channels[k][i];
  return {mix:phaseGuard(mix),layer};
 }
+// Mix all wet-only layers once with a shared RMS headroom budget. Independent
+// exports retain their actual gain in this mix; no additional direct piano.
+export function mixAcousticStems(source:PCM,reference:PCM,stems:{key:string;pcm:PCM;cap:number}[]){
+ const frames=source.frames,channels=[source.channels[0].slice(),(source.channels[1]??source.channels[0]).slice()];
+ let dry=0;for(let i=0;i<frames;i+=4)dry+=mono(reference,i)**2;
+ const scaled=stems.filter(s=>s.pcm.rate===source.rate&&s.pcm.frames===frames).map(s=>{
+  let energy=0;for(let i=0;i<frames;i+=4)energy+=((s.pcm.channels[0][i]??0)**2+(s.pcm.channels[1]?.[i]??s.pcm.channels[0][i]??0)**2)*.5;
+  return {...s,energy,gain:Math.min(1,s.cap*Math.sqrt(dry/Math.max(1e-20,energy)))};
+ });
+ // Worst-case coherent addition bound, rather than assuming uncorrelated layers.
+ const total=scaled.reduce((sum,s)=>sum+s.gain*Math.sqrt(s.energy),0);
+ const budget=Math.min(1,.24*Math.sqrt(dry)/Math.max(1e-20,total));
+ const layers:Record<string,PCM>={};
+ for(const s of scaled){
+  const gain=s.gain*budget,wet=[s.pcm.channels[0].map(v=>v*gain),(s.pcm.channels[1]??s.pcm.channels[0]).map(v=>v*gain)];
+  layers[s.key]={...s.pcm,channels:wet,peak:s.pcm.peak*gain};
+  for(let k=0;k<2;k++)for(let i=0;i<frames;i++)channels[k][i]+=wet[k][i];
+ }
+ return {mix:phaseGuard({...source,channels}),layers};
+}
 export function masterChoice(raw:PCM){
  const image=inspectAudio(raw.channels);const candidates=[100,112];
  // Estimate the mono-compatible side/mid ratio for each candidate. Choose the widest

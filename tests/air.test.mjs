@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Pattern,usesAir,mixAir} from '../src/air.ts';
+import {usesAir,mixAir} from '../src/air.ts';
+import {Pattern} from '../src/legacyAtmosphere.ts';
 import {INSTRUMENTS} from '../src/morph.ts';
 import {Take,cleanClip,sequence} from '../src/score.ts';
 test('Air follows notes, limits dense playing and leaves the right hand free',()=>{

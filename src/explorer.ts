@@ -1,6 +1,6 @@
 import {preloadMechanics} from './mechanics';
 import {AcousticLayer,preloadResonances} from './acousticLayer';
-import {NativeMorph} from './nativeMorph';
+import {AcousticMidi} from './acousticMidi';
 import type {Morph} from './morph';
 import {readMidi,type Hit} from './demoMidi';
 import {auxOutput,airNote,airRelease,airPedal,silence,configureAir} from './air';
@@ -30,69 +30,41 @@ function instrument(c:AudioContext,zones:Zone[]){
  limit.threshold.value=-12;limit.ratio.value=8;limit.attack.value=.003;
  out.connect(limit).connect(c.destination);
  const voices=new Set<Voice>();
- const channels=Array.from({length:16},()=>{
-  const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),wet=c.createGain();
-  tone.frequency.value=9500;wet.gain.value=.12;
-  tone.connect(level).connect(pan).connect(out);pan.connect(wet).connect(room);
-  return {level,pan,tone,wet,volume:100,expression:127,program:0,lsb:0,pedal:false,chorus:0};
- });
+ const level=c.createGain(),pan=c.createStereoPanner(),tone=c.createBiquadFilter(),wet=c.createGain();
+ tone.frequency.value=9500;wet.gain.value=.12;
+ tone.connect(level).connect(pan).connect(out);pan.connect(wet).connect(room);
+ let volume=100,expression=127,pedal=false;
  function send([s,n,v]:number[]){
-  const ch=s&15,b=channels[ch],op=s>>4,t=c.currentTime,key=128*ch+n;
+  if((s&15)!==1)return true; // CFX is the only voice in the new explorer.
+  const op=s>>4,t=c.currentTime;
   const set=(p:AudioParam,x:number)=>p.setTargetAtTime(x,t,.014);
-  if(op===12)b.program=n;
   if(op===11){
-   if(n===32)b.lsb=v;
-   if(n===7)b.volume=v;
-   if(n===11)b.expression=v;
-   if(n===7||n===11)set(b.level.gain,b.volume*b.expression/14500);
-   if(n===10)set(b.pan.pan,(v-64)/64);
-   if(n===74)set(b.tone.frequency,450*2**(v/17));
-   if(n===91)set(b.wet.gain,v/145);
-   if(n===93)b.chorus=v;
-   if(n===64)b.pedal=v>=64;
-   if(n===120||n===123||n===64&&!b.pedal)for(const a of voices)
-    if((a.key>>7)===ch&&(n!==64||!a.held))a.release(n===120);
+   if(n===7)volume=v;if(n===11)expression=v;
+   if(n===7||n===11)set(level.gain,volume*expression/14500);
+   if(n===10)set(pan.pan,(v-64)/64);
+   if(n===74)set(tone.frequency,450*2**(v/17));
+   if(n===91)set(wet.gain,v/145);
+   if(n===64)pedal=v>=64;
+   if(n===120||n===123||n===64&&!pedal)for(const a of voices)if(n!==64||!a.held)a.release(n===120);
   }
   if(op!==8&&op!==9)return true;
-  for(const a of voices)if(a.key===key){a.held=false;if(!b.pedal||op===9&&v)a.release(false)}
+  for(const a of voices)if(a.key===n){a.held=false;if(!pedal||op===9&&v)a.release(false);}
   if(op===8||!v)return true;
-  if(voices.size>=96)voices.values().next().value!.release(true);
-  const g=c.createGain(),p=b.program;
-  g.connect(b.tone);
-  const sources:AudioScheduledSourceNode[]=[];
-  const strings=p===48,organ=p===16||p===19;
-  const attack=strings?.19:organ?.026:.004;
-  let amp=(v/127)**1.35;
-  if(p<=1){
-   const z=zones.find(z=>z.lo<=n&&z.hi>=n);if(!z)return true;
-   const src=c.createBufferSource(),filter=c.createBiquadFilter();
-   src.buffer=z.buffer;src.playbackRate.value=2**((n-z.root)/12);
-   if(z.end){src.loop=true;src.loopStart=z.start;src.loopEnd=z.end}
-   filter.frequency.value=(p===1?15000:b.lsb===6?5100:10000)*(.18+.82*v/127);
-   src.connect(filter).connect(g);sources.push(src);amp*=1.6;
-  }else{
-   const ratios=strings?[1,1.005,2]:organ?[1,2,p===19?3:4]:p===11?[1,4.01]:p===5?[1,2,5.02]:p===6?[1,2,3,4]:[1,2,3];
-   ratios.forEach((r,i)=>{
-    const osc=c.createOscillator(),part=c.createGain();
-    osc.type=strings?'sawtooth':p===6?'triangle':'sine';
-    osc.frequency.value=440*2**((n-69)/12)*r;osc.detune.value=i?b.chorus*.07:0;
-    part.gain.value=i?(strings&&i===1?.7:.36/i):1;
-    if(i&&!strings&&!organ)part.gain.setTargetAtTime(0,t,p===11?.4:.18);
-    osc.connect(part).connect(g);sources.push(osc);
-   });
-   amp*=strings?.074:organ?.14:.24;
-  }
-  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(amp,t+attack);
-  if(!strings&&!organ)g.gain.setTargetAtTime(0,t+attack,p<=1?7:p===6?.47:1.55);
-  const a:Voice={key,held:true,release(fast){
-   if(!voices.delete(a))return;
-   const now=c.currentTime;
-   g.gain.cancelScheduledValues(now);g.gain.setTargetAtTime(0,now,fast?.009:strings?.23:.105);
-   sources.forEach(x=>x.stop(now+(fast?.05:1.4)));
+  if(voices.size>=64)voices.values().next().value!.release(true);
+  const z=zones.find(z=>z.lo<=n&&z.hi>=n);if(!z)return true;
+  const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();
+  src.buffer=z.buffer;src.playbackRate.value=2**((n-z.root)/12);
+  if(z.end){src.loop=true;src.loopStart=z.start;src.loopEnd=z.end;}
+  filter.frequency.value=10000*(.18+.82*v/127);src.connect(filter).connect(g).connect(tone);
+  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(1.6*(v/127)**1.35,t+.004);
+  g.gain.setTargetAtTime(0,t+.004,7);
+  const a:Voice={key:n,held:true,release(fast){
+   if(!voices.delete(a))return;const now=c.currentTime;
+   g.gain.cancelScheduledValues(now);g.gain.setTargetAtTime(0,now,fast?.009:.105);
+   try{src.stop(now+(fast?.05:1.4));}catch{}
   }};
-  voices.add(a);
-  for(const x of sources){x.start(t);x.stop(t+45)}
-  return true;
+  src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();};
+  voices.add(a);src.start(t);src.stop(t+45);return true;
  }
  return {send,dispose(){for(const a of voices)a.release(true);limit.disconnect();room.disconnect()}};
 }
@@ -101,11 +73,11 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const synth=instrument(c,await cache);
  const layer=new AcousticLayer(c,await preloadResonances(c),auxOutput()??c.destination,await preloadMechanics(c));
- const engine=new NativeMorph(synth,(n,v)=>{signal(n,v,true);layer.note(n,v);layer.off(n,c.currentTime+.18)});
+ const engine=new AcousticMidi(synth);
  let hits:Hit[]=[],cursor=0,start=0,timer=0,version=0,position=0;
  let profile:Morph,mix=0;
  const pedals=new Set<number>(),keys=new Map<number,number>();
- function configure(m:Morph,x:number){profile=m;mix=x;engine.configure(m,x);layer.configure(m,x);if(timer)configureAir(m)}
+ function configure(m:Morph,x:number){profile=m;mix=x;engine.configure({...m,arp:'off'},x);layer.configure(m,x);if(timer)configureAir(m)}
  function clear(){layer.reset();engine.panic();keys.clear();pedals.clear();silence()}
  function pause(){
   if(timer)position=performance.now()-start;

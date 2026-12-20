@@ -2,17 +2,12 @@ import {compileAcousticScore} from './acousticMidi';
 import {archive} from './studio';
 import {renderAtmosphere} from './air';
 import {sequence} from './score';
-import {discoverInputs,wav24} from './edition';
+import {discoverInputs,wav24,download} from './edition';
 import React,{useState,useEffect,useRef} from 'react';
-import {MORPHS} from './morph';
-import {ATELIER} from './sunset';
-import {MASTER_PRESETS,type MasterSettings} from './mastering';
 import {choosePianoAudio} from './usbPiano';
-import type {Study} from './collection';
-import {cleanClip,cleanWork,splitClip,remorph,workDuration,midiFile,uid,type Work,type Clip,type Note} from './score';
-type Props={goPlay:()=>void;studies:Study[];work:Work;change:(w:Work)=>void;undo:()=>void;canUndo:boolean;ready:boolean;busy:boolean;recording:boolean;play:(clips:Clip[],device?:string,allowMono?:boolean,signature?:boolean)=>Promise<void>;stop:()=>void;replace:(id:string)=>void;selected:string;choose:(id:string)=>void;position:number;message:string;hasMaster:boolean;masterInfo:{title:string;rawPeak:number;peak?:number;rate:number;channels:number;seconds:number}|null;studio:React.ReactNode;restoring:boolean;encoding:boolean};
+import {cleanWork,midiFile,type Work,type Clip} from './score';
+type Props={goPlay:()=>void;work:Work;change:(w:Work)=>void;undo:()=>void;canUndo:boolean;ready:boolean;busy:boolean;recording:boolean;play:(clips:Clip[],device?:string,allowMono?:boolean,signature?:boolean)=>Promise<void>;stop:()=>void;selected:string;choose:(id:string)=>void;position:number;message:string;hasMaster:boolean;masterInfo:{title:string;rawPeak:number;peak?:number;rate:number;channels:number;seconds:number}|null;studio:React.ReactNode;restoring:boolean};
 const secs=(ms:number)=>(ms/1000).toFixed(1)+' s';
-function download(blob:Blob,name:string){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),4000);}
 const slug=(s:string)=>s.replace(/[^\p{L}\p{N}_ -]/gu,'').trim().slice(0,60)||'pianOrizon';
 export function WorkPanel(p:Props){
  const {work,change,busy,recording,ready}=p;
@@ -75,7 +70,7 @@ export function WorkPanel(p:Props){
  {ready&&<><small>{device?'✓ '+(ports.find(d=>d.deviceId===device)?.label||'Entrée sélectionnée'):'Recherche automatique du piano USB'}</small>
  <button className="primary" disabled={lock||!clip||captureDuration>180000} onClick={()=>void capture()}>{reading?'Détection…':busy?'Capture en cours…':'Créer mon audio HD'}</button>
  <small>Production HD automatique : capture intégrale puis rejeux sélectifs des registres. Durée jusqu’à quatre lectures ou davantage en cas de nouvelle capture.</small>
- <small>Coupe les autres sons et tout retour micro. La source USB est vérifiée ; une image stéréo peut ensuite être reconstruite. Tu pourras ajouter l’ambiance après la capture.</small>
+ <small>Coupe les autres sons et tout retour micro. La source USB est vérifiée ; une image stéréo peut ensuite être reconstruite. Le paysage sonore est ajouté séparément après la capture.</small>
  {ports.some(d=>d.label)&&<details className="usb-help" open={manual}><summary>Entrée audio</summary>
  <select aria-label="Entrée audio du piano" disabled={lock} value={device} onChange={e=>{
    const id=e.target.value;selectDevice(id);setNotice('');
