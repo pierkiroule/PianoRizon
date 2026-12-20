@@ -59,7 +59,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   if(op!==8&&op!==9)return true;
   for(const a of voices)if(a.key===n){a.held=false;if(!pedal||op===9&&v)a.release(false);}
   if(op===8||!v)return true;
-  const budget=(navigator.hardwareConcurrency||4)<=4?16:24;
+  const budget=12;
   if(voices.size>=budget)([...voices].find(a=>!a.held)??voices.values().next().value!) .release(true);
   const z=zones.find(z=>z.lo<=n&&z.hi>=n);if(!z)return true;
   const src=c.createBufferSource(),filter=c.createBiquadFilter(),g=c.createGain();
@@ -70,15 +70,15 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   const position=c.createStereoPanner();const keyPosition=Math.max(-1,Math.min(1,(n-64)/43))*(n<45?.42:1);
   position.pan.value=keyPosition*spread;positions.set(position,keyPosition);
   filter.frequency.value=10000*(.18+.82*v/127);src.connect(filter).connect(g).connect(position).connect(tone);
-  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(1.15*(v/127)**1.35,t+.004);
-  g.gain.setTargetAtTime(0,t+.004,7);
+  g.gain.setValueAtTime(0,t).linearRampToValueAtTime(.72*(v/127)**1.35/Math.sqrt(1+voices.size*.12),t+.009);
+  g.gain.setTargetAtTime(0,t+.009,5);
   const a:Voice={key:n,held:true,release(fast){
    if(!voices.delete(a))return;const now=c.currentTime;
    g.gain.cancelAndHoldAtTime(now);g.gain.setTargetAtTime(0,now,fast?.012:.065);
    try{src.stop(now+(fast?.09:.48));}catch{}
   }};
   src.onended=()=>{voices.delete(a);src.disconnect();filter.disconnect();g.disconnect();position.disconnect();positions.delete(position);};
-  voices.add(a);src.start(t+organic*.002*(.5+.5*Math.sin(n*1.618)));src.stop(t+45);return true;
+  voices.add(a);src.start(t);src.stop(t+45);return true;
  }
  function configure(m:Morph,mix:number){
   const x=Math.max(0,Math.min(1,mix)),t=c.currentTime;
@@ -94,7 +94,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   for(const [p,key] of positions)p.pan.setTargetAtTime(key*spread,t,.06);
   reflection.gain.setTargetAtTime(x*(.12+.25*distance),t,.08);
   wet.gain.setTargetAtTime(1,t,.08);
-  space.configure(m,x*(.20+.40*m.reverb/127),t);
+  space.configure(m,0,t);
  }
  return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();space.dispose();sourceGain.disconnect();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
 }
@@ -105,7 +105,7 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  master.gain.value=.85;limiter.threshold.value=-5;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.001;limiter.release.value=.15;
  const ceiling=c.createWaveShaper();ceiling.curve=Float32Array.from({length:4097},(_,i)=>{const x=(i-2048)/2048,a=Math.abs(x);return Math.sign(x)*(a<=.85?a:.85+.13*Math.tanh((a-.85)/.13));});
  const headroom=c.createGain();headroom.gain.value=.85;
- master.connect(limiter).connect(headroom).connect(ceiling).connect(c.destination);
+ master.connect(limiter).connect(headroom).connect(c.destination);
  const synth=instrument(c,await cache,master);
  const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
  const engine=new AcousticMidi(synth);
@@ -113,7 +113,7 @@ export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?
  let lastTick=0,lateTicks=0;
  let profile:Morph,mix=0;
  const pedals=new Set<number>(),keys=new Map<number,number>();
- function configure(m:Morph,x:number){profile=m;mix=x;engine.configure({...m,arp:'off'},x);synth.configure(m,x);layer.configure(m,x);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x})}
+ function configure(m:Morph,x:number){profile=m;mix=x;engine.configure({...m,arp:'off'},x);synth.configure(m,x);layer.configure(m,x*.55);if(timer)configureAir({...m,air:x>0?m.air:0,airLevel:(m.airLevel??.32)*x})}
  function clear(){layer.reset();engine.panic();keys.clear();pedals.clear();silence()}
  function pause(){
   if(timer)position=performance.now()-start;
