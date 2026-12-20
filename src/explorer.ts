@@ -22,7 +22,7 @@ async function piano(c:AudioContext){
 type Voice={key:number,held:boolean,release:(fast:boolean)=>void};
 function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
  const out=c.createGain(),limit=c.createDynamicsCompressor();
- out.gain.value=.30;
+ out.gain.value=.38;
  limit.threshold.value=-12;limit.ratio.value=8;limit.attack.value=.003;
  out.connect(limit).connect(destination);
  const voices=new Set<Voice>();
@@ -78,12 +78,12 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
   const x=Math.max(0,Math.min(1,mix)),t=c.currentTime;
   const felt=Math.max(0,(64-m.brightness)/64),distance=m.micDistance??.3;
   tone.frequency.setTargetAtTime(11000*Math.pow(0.09,x*felt)*Math.pow(.72,x*distance),t,.045);
-  body.gain.setTargetAtTime(x*((m.presence??.5)-.25)*5,t,.045);
-  spread=.12+x*(.48+.38*Math.abs(m.pan??.65));
+  body.gain.setTargetAtTime(x*((m.presence??.5)-.25)*6,t,.045);
+  spread=.12+x*(.58+.30*Math.abs(m.pan??.65));
   for(const [p,key] of positions)p.pan.setTargetAtTime(key*spread,t,.06);
-  reflection.gain.setTargetAtTime(x*(.13+.30*distance),t,.08);
+  reflection.gain.setTargetAtTime(x*(.19+.38*distance),t,.08);
   wet.gain.setTargetAtTime(1,t,.08);
-  space.configure(m,x*(.22+.48*m.reverb/127),t);
+  space.configure(m,x*(.28+.56*m.reverb/127),t);
  }
  return {send,configure,dispose(){for(const a of voices)a.release(true);limit.disconnect();space.dispose();reflection.disconnect();reflectionFilter.disconnect();out.disconnect()}};
 }
@@ -91,7 +91,7 @@ function instrument(c:AudioContext,zones:Zone[],destination:AudioNode){
 export async function makePlayer(c:AudioContext,signal:(n:number,v:number,reply?:boolean)=>void){
  cache??=piano(c).catch(e=>{cache=undefined;throw e});
  const master=c.createGain(),limiter=c.createDynamicsCompressor();
- master.gain.value=.55;limiter.threshold.value=-8;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.003;limiter.release.value=.15;
+ master.gain.value=.78;limiter.threshold.value=-5;limiter.knee.value=6;limiter.ratio.value=16;limiter.attack.value=.002;limiter.release.value=.15;
  master.connect(limiter).connect(c.destination);
  const synth=instrument(c,await cache,master);
  const layer=new AcousticLayer(c,await preloadResonances(c),master,await preloadMechanics(c));
