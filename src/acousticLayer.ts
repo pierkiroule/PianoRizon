@@ -67,11 +67,12 @@ export class AcousticLayer{
   if(!this.m?.acoustic||this.mix<=.001||!this.m.presence||n<21||n>108)return;
   for(const v of this.voices)if(v.end<=t){this.voices.delete(v);if(this.byKey.get(v.n)===v)this.byKey.delete(v.n);}
   const old=this.byKey.get(n);if(old)this.release(old,t,.12);
-  if(this.voices.size>=32){const victim=[...this.voices].find(v=>!v.down)??this.voices.values().next().value;if(victim){this.release(victim,t,.05);this.voices.delete(victim);}}
+  if(this.voices.size>=(this.c instanceof AudioContext?12:32)){const victim=[...this.voices].find(v=>!v.down)??this.voices.values().next().value;if(victim){this.release(victim,t,.05);this.voices.delete(victim);}}
   const root=closestRoot(n),buffer=this.bank.get(root);if(!buffer)return;
   const source=this.c.createBufferSource(),gain=this.c.createGain(),pan=this.c.createStereoPanner(),filter=this.c.createBiquadFilter();
   const p=acousticParams(this.m,this.mix);
   source.buffer=buffer;source.playbackRate.value=2**((n-root)/12)*this.tuning/440;
+  source.detune.value=this.mix*(n<45?.4:1.8)*Math.sin(n*2.399963);
   filter.type='lowpass';filter.frequency.value=4200-p.felt*2350-p.distance*600;filter.Q.value=.55;
   pan.pan.value=notePan(n,p.width);
   // A deliberately quiet, attackless layer with voice-count compensation.
@@ -81,13 +82,13 @@ export class AcousticLayer{
   const v:Voice={n,source,gain,pan,filter,down:true,stopped:false,end:t+buffer.duration/source.playbackRate.value};
   this.voices.add(v);this.byKey.set(n,v);
   source.onended=()=>{this.voices.delete(v);if(this.byKey.get(n)===v)this.byKey.delete(n);source.disconnect();gain.disconnect();filter.disconnect();pan.disconnect();};
-  source.start(t);
+  source.start(t+.003*this.mix*(.5+.5*Math.sin(n*1.618)));
  }
  off(n:number,t=this.c.currentTime){this.mechanical?.off(n,t);const v=this.byKey.get(n);if(!v)return;v.down=false;if(!this.pedal)this.release(v,t,.24);}
  sustain(on:boolean,t=this.c.currentTime){this.mechanical?.sustain(on,t);this.pedal=on;if(!on)for(const v of this.voices)if(!v.down)this.release(v,t,.29);}
  private release(v:Voice,t:number,seconds:number){
   if(v.stopped||v.end<=t)return;v.stopped=true;v.down=false;
-  v.gain.gain.cancelScheduledValues(t);v.gain.gain.setTargetAtTime(0,t,seconds/4);
+  v.gain.gain.cancelAndHoldAtTime(t);v.gain.gain.setTargetAtTime(0,t,seconds/6);
   v.end=Math.min(v.end,t+seconds);try{v.source.stop(v.end);}catch{}
  }
  dispose(){this.reset();this.mechanical?.dispose();this.space.dispose();try{this.lfo?.stop();}catch{}this.output.disconnect();this.input.disconnect();}
